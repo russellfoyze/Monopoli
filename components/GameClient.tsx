@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import BoardCanvas3D, { BoardCanvas3DHandle, CameraPresetType } from './BoardCanvas3D';
-import LobbyModal from './LobbyModal';
+import LobbyModal, { NetStatusType } from './LobbyModal';
 import SoundboardBar from './SoundboardBar';
 import DeedModal from './modals/DeedModal';
 import CardModal from './modals/CardModal';
@@ -165,6 +165,13 @@ export default function GameClient() {
   const [localPlayerId, setLocalPlayerId] = useState<string>('local-host');
   const [isHost, setIsHost] = useState<boolean>(true);
   const [roomCode, setRoomCode] = useState<string>('BANGLA');
+  const [netStatus, setNetStatus] = useState<NetStatusType>('connecting');
+  const [netMessage, setNetMessage] = useState<string>('অনলাইন রুম চালু হচ্ছে...');
+  const [guestSynced, setGuestSynced] = useState<boolean>(false);
+  const [reconnectSeed, setReconnectSeed] = useState<number>(0);
+  const [draftName, setDraftName] = useState<string>('কোটিপতি বস');
+  const [draftToken, setDraftToken] = useState<PlayerTokenType>('tophat');
+  const [isLocalhostOrigin, setIsLocalhostOrigin] = useState<boolean>(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetType>('classic');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
@@ -242,13 +249,20 @@ export default function GameClient() {
   // 3D Canvas Ref
   const canvasRef = useRef<BoardCanvas3DHandle | null>(null);
 
-  // PeerJS References
+  // PeerJS & BroadcastChannel References
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const peerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const hostConnRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const guestConnsRef = useRef<any[]>([]);
+  const bcRef = useRef<BroadcastChannel | null>(null);
+  const guestSyncedRef = useRef<boolean>(false);
+  const profileRef = useRef<{ name: string; token: PlayerTokenType }>({
+    name: 'কোটিপতি বস',
+    token: 'tophat',
+  });
+  const seenMsgIdsRef = useRef<Set<string>>(new Set());
 
   // Timers & Animation Locks
   const auctionTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -263,16 +277,31 @@ export default function GameClient() {
   isHostRef.current = isHost;
   const localPlayerIdRef = useRef<string>(localPlayerId);
   localPlayerIdRef.current = localPlayerId;
+  const logsRef = useRef<string[]>(logs);
+  logsRef.current = logs;
 
   const setAnimLock = useCallback((locked: boolean) => {
     isAnimatingRef.current = locked;
     setIsAnimating(locked);
   }, []);
 
-  // Add Log Message Helper
-  const addLog = useCallback((msg: string) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const broadcastToPeersRef = useRef<((msg: any) => void) | null>(null);
+
+  // Add Log Message Helper (Host replicates logs to synced guests)
+  const pushLocalLog = useCallback((msg: string) => {
     setLogs((prev) => [msg, ...prev.slice(0, 45)]);
   }, []);
+
+  const addLog = useCallback(
+    (msg: string) => {
+      pushLocalLog(msg);
+      if (isHostRef.current) {
+        broadcastToPeersRef.current?.({ type: 'LOG_PUSH', text: msg });
+      }
+    },
+    [pushLocalLog]
+  );
 
   // Show Floating Speech/Dialogue Bubble Right By User's Icon
   const triggerPlayerBubble = useCallback(
@@ -315,7 +344,7 @@ export default function GameClient() {
         time,
       };
       setChatMessages((prev) => [item, ...prev.slice(0, 49)]);
-      addLog(`💬 ${item.senderName}: ${text}`);
+      pushLocalLog(`💬 ${item.senderName}: ${text}`);
       if (senderPlayer) {
         triggerPlayerBubble(senderPlayer.id, text, 'chat');
       }
@@ -323,7 +352,7 @@ export default function GameClient() {
         setUnreadChatCount((c) => Math.min(99, c + 1));
       }
     },
-    [addLog, triggerPlayerBubble]
+    [pushLocalLog, triggerPlayerBubble]
   );
 
   const openTradeWith = useCallback((playerId?: string | null, tileId?: number | null) => {
@@ -442,28 +471,54 @@ export default function GameClient() {
     return () => timers.forEach(clearTimeout);
   }, [victoryWinnerId]);
 
-  // PeerJS Broadcast Helper
+  // PeerJS + BroadcastChannel Broadcast Helper
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const broadcastToPeers = useCallback((msg: any) => {
+    const withMid = msg && typeof msg === 'object' && !msg.mid
+      ? { ...msg, mid: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}` }
+      : msg;
+
     if (isHostRef.current) {
       guestConnsRef.current.forEach((conn) => {
-        if (conn && conn.open) conn.send(msg);
+        if (conn && conn.open) {
+          try {
+            conn.send(withMid);
+          } catch {}
+        }
       });
-    } else if (hostConnRef.current && hostConnRef.current.open) {
-      hostConnRef.current.send(msg);
+      try {
+        bcRef.current?.postMessage({ ...withMid, __fromHost: true });
+      } catch {}
+    } else {
+      if (hostConnRef.current && hostConnRef.current.open) {
+        try {
+          hostConnRef.current.send(withMid);
+          return;
+        } catch {}
+      }
+      try {
+        bcRef.current?.postMessage({ ...withMid, __fromHost: false });
+      } catch {}
     }
   }, []);
+  broadcastToPeersRef.current = broadcastToPeers;
 
   // Authoritative State Sync from Host
   const syncAuthoritativeState = useCallback((nextState: GameState) => {
     stateRef.current = nextState;
     setState(nextState);
     if (isHostRef.current) {
+      const payload = { type: 'STATE_SYNC', state: nextState };
       guestConnsRef.current.forEach((conn) => {
         if (conn && conn.open) {
-          conn.send({ type: 'STATE_SYNC', state: nextState });
+          try {
+            conn.send(payload);
+          } catch {}
         }
       });
+      try {
+        bcRef.current?.postMessage({ ...payload, __fromHost: true });
+      } catch {}
     }
   }, []);
 
@@ -1448,12 +1503,81 @@ export default function GameClient() {
     }
   };
 
-  // Handle incoming PeerJS messages
+  // Handle incoming PeerJS / BroadcastChannel messages
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const handlePeerData = useCallback((msg: any, conn?: any) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.mid) {
+      if (seenMsgIdsRef.current.has(msg.mid)) return;
+      seenMsgIdsRef.current.add(msg.mid);
+      if (seenMsgIdsRef.current.size > 120) {
+        const first = seenMsgIdsRef.current.values().next().value;
+        if (first) seenMsgIdsRef.current.delete(first);
+      }
+    }
+
     if (msg.type === 'JOIN' && isHostRef.current) {
       const curState = stateRef.current;
-      if (curState.players.length < 6 && !curState.players.some((p) => p.id === msg.id)) {
+      const cleanName = (msg.name || '').toString().trim() || 'বন্ধু খেলোয়াড়';
+      const existing = curState.players.find((p) => p.id === msg.id);
+      if (existing) {
+        const updatedState =
+          existing.name !== cleanName || (msg.token && existing.token !== msg.token)
+            ? {
+                ...curState,
+                players: curState.players.map((p) =>
+                  p.id === msg.id ? { ...p, name: cleanName, token: msg.token || p.token } : p
+                ),
+              }
+            : curState;
+        if (updatedState !== curState) {
+          syncAuthoritativeState(updatedState);
+        }
+        const welcome = {
+          type: 'STATE_SYNC',
+          state: updatedState,
+          logs: logsRef.current.slice(0, 25),
+        };
+        if (conn && conn.open) {
+          try {
+            conn.send(welcome);
+          } catch {}
+        } else {
+          try {
+            bcRef.current?.postMessage({ ...welcome, __fromHost: true });
+          } catch {}
+        }
+      } else if (curState.started) {
+        const rej = {
+          type: 'JOIN_ERROR',
+          targetId: msg.id,
+          reason: 'এই রুমে খেলা ইতিমধ্যে শুরু হয়ে গেছে! নতুন রুমে যোগ দিন।',
+        };
+        if (conn && conn.open) {
+          try {
+            conn.send(rej);
+          } catch {}
+        } else {
+          try {
+            bcRef.current?.postMessage({ ...rej, __fromHost: true });
+          } catch {}
+        }
+      } else if (curState.players.length >= 6) {
+        const rej = {
+          type: 'JOIN_ERROR',
+          targetId: msg.id,
+          reason: 'রুমটি পূর্ণ হয়ে গেছে (সর্বোচ্চ ৬ জন খেলোয়াড়)।',
+        };
+        if (conn && conn.open) {
+          try {
+            conn.send(rej);
+          } catch {}
+        } else {
+          try {
+            bcRef.current?.postMessage({ ...rej, __fromHost: true });
+          } catch {}
+        }
+      } else {
         const usedColors = new Set(curState.players.map((p) => p.color));
         const usedTokens = new Set(curState.players.map((p) => p.token));
         const nextColor =
@@ -1465,7 +1589,7 @@ export default function GameClient() {
 
         const newPlayer: Player = {
           id: msg.id,
-          name: msg.name,
+          name: cleanName,
           color: nextColor,
           token: msg.token || nextToken,
           money: curState.rules.startingCash,
@@ -1478,11 +1602,37 @@ export default function GameClient() {
         };
         const next = { ...curState, players: [...curState.players, newPlayer] };
         syncAuthoritativeState(next);
-        addLog(`👋 ${msg.name} আড্ডায় যোগ দিয়েছেন!`);
+        const welcome = {
+          type: 'STATE_SYNC',
+          state: next,
+          logs: logsRef.current.slice(0, 25),
+        };
+        if (conn && conn.open) {
+          try {
+            conn.send(welcome);
+          } catch {}
+        }
+        addLog(`👋 ${cleanName} রুমে যোগ দিয়েছেন!`);
       }
     } else if (msg.type === 'STATE_SYNC' && !isHostRef.current) {
       stateRef.current = msg.state;
       setState(msg.state);
+      if (Array.isArray(msg.logs) && msg.logs.length > 0) {
+        setLogs(msg.logs);
+      }
+      if (!guestSyncedRef.current) {
+        guestSyncedRef.current = true;
+        setGuestSynced(true);
+        setNetStatus('connected');
+        setNetMessage('হোস্টের রুমে যুক্ত হয়েছেন');
+      }
+    } else if (msg.type === 'JOIN_ERROR' && !isHostRef.current) {
+      if (!msg.targetId || msg.targetId === localPlayerIdRef.current) {
+        setNetStatus('error');
+        setNetMessage(msg.reason || 'রুমে যোগ দেওয়া যায়নি।');
+      }
+    } else if (msg.type === 'LOG_PUSH' && !isHostRef.current) {
+      if (msg.text) pushLocalLog(msg.text);
     } else if (msg.type === 'ANIM_ROLL' && !isHostRef.current) {
       canvasRef.current?.rollDice(msg.d1, msg.d2);
     } else if (msg.type === 'TRADE_PROMPT' && !isHostRef.current) {
@@ -1491,7 +1641,7 @@ export default function GameClient() {
       }
     } else if (msg.type === 'TRADE_DECLINE' && !isHostRef.current) {
       if (msg.toId === localPlayerIdRef.current) {
-        addLog(`❌ ${msg.fromName || 'খেলোয়াড়'} আপনার চুক্তিতে রাজি হননি।`);
+        pushLocalLog(`❌ ${msg.fromName || 'খেলোয়াড়'} আপনার চুক্তিতে রাজি হননি।`);
         if (msg.fromId) triggerPlayerBubble(msg.fromId, '❌ এখন না ভাই', 'chat');
       }
     } else if (msg.type === 'MEME_SFX') {
@@ -1503,6 +1653,9 @@ export default function GameClient() {
         guestConnsRef.current.forEach((c) => {
           if (c !== conn && c.open) c.send(msg);
         });
+        try {
+          bcRef.current?.postMessage({ ...msg, __fromHost: true });
+        } catch {}
       }
     } else if (msg.type === 'CHAT') {
       pushChatMessage(msg.senderId || '', msg.sender || 'খেলোয়াড়', msg.text);
@@ -1510,34 +1663,58 @@ export default function GameClient() {
         guestConnsRef.current.forEach((c) => {
           if (c !== conn && c.open) c.send(msg);
         });
+        try {
+          bcRef.current?.postMessage({ ...msg, __fromHost: true });
+        } catch {}
       }
     } else if (msg.type === 'ACTION' && isHostRef.current) {
       handleClientAction(msg.action);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addLog, pushChatMessage, syncAuthoritativeState, triggerPlayerBubble]);
+  }, [addLog, pushChatMessage, pushLocalLog, syncAuthoritativeState, triggerPlayerBubble]);
 
   const handlePeerDataRef = useRef(handlePeerData);
   handlePeerDataRef.current = handlePeerData;
 
-  // Initialize PeerJS once on mount
+  // Initialize PeerJS + BroadcastChannel room transport
   useEffect(() => {
     let unmounted = false;
+    let hostRetryTimer: NodeJS.Timeout | null = null;
+    let guestConnectTimer: NodeJS.Timeout | null = null;
+    let guestOpenTimeout: NodeJS.Timeout | null = null;
+    let joinAckTimer: NodeJS.Timeout | null = null;
+
     const urlParams = new URLSearchParams(window.location.search);
-    const joinCode = urlParams.get('room');
+    const joinCode = urlParams.get('room')?.trim() || '';
 
     let code = '';
     let host = true;
     let myId = '';
 
+    try {
+      setIsLocalhostOrigin(
+        window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+      );
+    } catch {}
+
     if (joinCode) {
-      code = joinCode.toUpperCase();
+      code = joinCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       let wasHostInThisTab = false;
       try {
         wasHostInThisTab = sessionStorage.getItem(`bn_mono_host_${code}`) === '1';
       } catch {}
       host = wasHostInThisTab;
-      myId = host ? 'local-host' : 'guest-' + Math.random().toString(36).substring(2, 7);
+      if (host) {
+        myId = 'local-host';
+      } else {
+        try {
+          const savedGuestId = sessionStorage.getItem(`bn_mono_guest_${code}`);
+          myId = savedGuestId || 'guest-' + Math.random().toString(36).substring(2, 7);
+          sessionStorage.setItem(`bn_mono_guest_${code}`, myId);
+        } catch {
+          myId = 'guest-' + Math.random().toString(36).substring(2, 7);
+        }
+      }
     } else {
       host = true;
       code = Math.random().toString(36).substring(2, 7).toUpperCase();
@@ -1556,55 +1733,342 @@ export default function GameClient() {
     setRoomCode(code);
     setLocalPlayerId(myId);
 
+    if (!host) {
+      guestSyncedRef.current = false;
+      setGuestSynced(false);
+      let initialName = 'বন্ধু খেলোয়াড়';
+      let initialToken: PlayerTokenType = 'car';
+      try {
+        const savedProf = sessionStorage.getItem(`bn_mono_profile_${code}`);
+        if (savedProf) {
+          const parsed = JSON.parse(savedProf);
+          if (parsed?.name) initialName = parsed.name;
+          if (parsed?.token) initialToken = parsed.token;
+        }
+      } catch {}
+      profileRef.current = { name: initialName, token: initialToken };
+      setDraftName(initialName);
+      setDraftToken(initialToken);
+      setNetStatus('connecting');
+      setNetMessage(`রুম ${code}-এ সংযোগ হচ্ছে...`);
+    } else {
+      profileRef.current = { name: 'কোটিপতি বস', token: 'tophat' };
+      setDraftName('কোটিপতি বস');
+      setDraftToken('tophat');
+      setNetStatus('connecting');
+      setNetMessage('অনলাইন রুম চালু হচ্ছে...');
+    }
+
+    // Same-browser tab fallback channel (silent backup when WebRTC DataChannel is not yet open)
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel(`bn_mono_bc_${code}`);
+        bcRef.current = bc;
+        bc.onmessage = (ev) => {
+          const data = ev.data;
+          if (!data || typeof data !== 'object') return;
+          if (host) {
+            if (data.__fromHost) return;
+            handlePeerDataRef.current(data);
+          } else {
+            if (!data.__fromHost) return;
+            if (hostConnRef.current && hostConnRef.current.open) return;
+            handlePeerDataRef.current(data);
+          }
+        };
+      }
+    } catch {}
+
+    const cleanupPeerOnly = () => {
+      if (hostRetryTimer) clearTimeout(hostRetryTimer);
+      if (guestConnectTimer) clearTimeout(guestConnectTimer);
+      if (guestOpenTimeout) clearTimeout(guestOpenTimeout);
+      if (joinAckTimer) clearInterval(joinAckTimer);
+      hostRetryTimer = null;
+      guestConnectTimer = null;
+      guestOpenTimeout = null;
+      joinAckTimer = null;
+      try {
+        hostConnRef.current?.close?.();
+      } catch {}
+      hostConnRef.current = null;
+      guestConnsRef.current.forEach((c) => {
+        try {
+          c?.close?.();
+        } catch {}
+      });
+      guestConnsRef.current = [];
+      try {
+        peerRef.current?.destroy?.();
+      } catch {}
+      peerRef.current = null;
+    };
+
+    const handleBeforeUnload = () => {
+      cleanupPeerOnly();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
+
+    const ICE_CONFIG = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        {
+          urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+          username: 'peerjs',
+          credential: 'peerjsp',
+        },
+      ],
+      sdpSemantics: 'unified-plan' as const,
+    };
+
     import('peerjs').then(({ default: Peer }) => {
       if (unmounted) return;
-      try {
-        const peerId = host ? `BN-MONO-${code}` : `BN-MONO-${code}-${myId}`;
-        const peer = new Peer(peerId);
+      let hostAttempt = 0;
+      let guestAttempt = 0;
+
+      const startPeer = () => {
+        if (unmounted) return;
+        cleanupPeerOnly();
+
+        const peerId = host
+          ? `BN-MONO-${code}`
+          : `BN-MONO-${code}-${myId}${guestAttempt > 0 ? '-' + guestAttempt : ''}`;
+
+        const peer = new Peer(peerId, { debug: 0, config: ICE_CONFIG });
         peerRef.current = peer;
 
+        const connectGuestToHost = () => {
+          if (unmounted || peer.destroyed || peer.disconnected) return;
+          if (hostConnRef.current && hostConnRef.current.open && guestSyncedRef.current) return;
+
+          try {
+            hostConnRef.current?.close?.();
+          } catch {}
+          if (guestOpenTimeout) clearTimeout(guestOpenTimeout);
+          if (joinAckTimer) clearInterval(joinAckTimer);
+
+          setNetStatus(guestAttempt > 0 ? 'reconnecting' : 'connecting');
+          setNetMessage(
+            guestAttempt > 0
+              ? `হোস্টের সাথে পুনরায় সংযোগ হচ্ছে (${guestAttempt})...`
+              : `রুম ${code}-এর হোস্টের সাথে সংযোগ হচ্ছে...`
+          );
+
+          const hostConn = peer.connect(`BN-MONO-${code}`, {
+            reliable: true,
+            serialization: 'json',
+          });
+          hostConnRef.current = hostConn;
+
+          const sendJoin = () => {
+            if (!hostConn.open) return;
+            const prof = profileRef.current;
+            try {
+              hostConn.send({
+                type: 'JOIN',
+                id: myId,
+                name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
+                token: prof.token || 'car',
+              });
+            } catch {}
+          };
+
+          hostConn.on('open', () => {
+            if (unmounted) return;
+            if (guestOpenTimeout) clearTimeout(guestOpenTimeout);
+            guestAttempt = 0;
+            sendJoin();
+            setNetStatus('connected');
+            setNetMessage('হোস্টের সাথে সংযুক্ত! রুম ডেটা আসছে...');
+
+            if (joinAckTimer) clearInterval(joinAckTimer);
+            let ticks = 0;
+            joinAckTimer = setInterval(() => {
+              if (unmounted || guestSyncedRef.current || !hostConn.open || ticks >= 5) {
+                if (joinAckTimer) clearInterval(joinAckTimer);
+                joinAckTimer = null;
+                return;
+              }
+              ticks++;
+              sendJoin();
+            }, 1400);
+          });
+
+          hostConn.on('data', (d) => handlePeerDataRef.current(d, hostConn));
+
+          hostConn.on('close', () => {
+            if (unmounted) return;
+            if (joinAckTimer) clearInterval(joinAckTimer);
+            hostConnRef.current = null;
+            if (guestAttempt < 8) {
+              guestAttempt++;
+              setNetStatus('reconnecting');
+              setNetMessage('হোস্টের সংযোগ বিচ্ছিন্ন — আবার চেষ্টা করা হচ্ছে...');
+              if (guestConnectTimer) clearTimeout(guestConnectTimer);
+              guestConnectTimer = setTimeout(connectGuestToHost, 1800);
+            } else {
+              setNetStatus('error');
+              setNetMessage('হোস্টের সাথে সংযোগ করা যায়নি। পুনরায় চেষ্টা করুন।');
+            }
+          });
+
+          hostConn.on('error', () => {
+            if (unmounted) return;
+            if (guestOpenTimeout) clearTimeout(guestOpenTimeout);
+            if (!guestSyncedRef.current && guestAttempt < 8) {
+              guestAttempt++;
+              if (guestConnectTimer) clearTimeout(guestConnectTimer);
+              guestConnectTimer = setTimeout(connectGuestToHost, 2000);
+            } else if (!guestSyncedRef.current) {
+              setNetStatus('error');
+              setNetMessage('হোস্টকে পাওয়া যাচ্ছে না। লিংক বা রুম কোড যাচাই করুন।');
+            }
+          });
+
+          guestOpenTimeout = setTimeout(() => {
+            if (unmounted || hostConn.open || guestSyncedRef.current) return;
+            // Also try BroadcastChannel JOIN on same-browser tabs
+            try {
+              const prof = profileRef.current;
+              bcRef.current?.postMessage({
+                type: 'JOIN',
+                id: myId,
+                name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
+                token: prof.token || 'car',
+                __fromHost: false,
+              });
+            } catch {}
+            if (guestAttempt < 8) {
+              guestAttempt++;
+              connectGuestToHost();
+            } else {
+              setNetStatus('error');
+              setNetMessage(`রুম ${code}-এর হোস্টকে পাওয়া যাচ্ছে না।`);
+            }
+          }, 4500);
+        };
+
         peer.on('open', () => {
-          if (!host) {
-            const hostConn = peer.connect(`BN-MONO-${code}`);
-            hostConnRef.current = hostConn;
-            hostConn.on('open', () => {
-              const myName = 'বন্ধু খেলোয়াড়';
-              hostConn.send({ type: 'JOIN', id: myId, name: myName, token: 'car' });
-              addLog('🔗 রুমে সফলভাবে যুক্ত হয়েছেন!');
-            });
-            hostConn.on('data', (d) => handlePeerDataRef.current(d, hostConn));
+          if (unmounted) return;
+          if (host) {
+            hostAttempt = 0;
+            setNetStatus('connected');
+            setNetMessage(`রুম ${code} অনলাইন • বন্ধুরা যোগ দিতে পারবে`);
+          } else {
+            // Send fast BroadcastChannel JOIN first (same browser) and connect WebRTC PeerJS
+            try {
+              const prof = profileRef.current;
+              bcRef.current?.postMessage({
+                type: 'JOIN',
+                id: myId,
+                name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
+                token: prof.token || 'car',
+                __fromHost: false,
+              });
+            } catch {}
+            connectGuestToHost();
           }
         });
 
         peer.on('connection', (conn) => {
+          if (!host) {
+            try {
+              conn.close();
+            } catch {}
+            return;
+          }
+          // Replace any older connection object from the same remote peer ID (preserve handshaking siblings)
+          guestConnsRef.current = guestConnsRef.current.filter(
+            (c) => c && c.peer !== conn.peer
+          );
           guestConnsRef.current.push(conn);
           conn.on('data', (d) => handlePeerDataRef.current(d, conn));
           conn.on('close', () => {
             guestConnsRef.current = guestConnsRef.current.filter((c) => c !== conn);
           });
+          conn.on('error', () => {
+            guestConnsRef.current = guestConnsRef.current.filter((c) => c !== conn);
+          });
         });
 
-        peer.on('error', () => {});
-      } catch {}
+        peer.on('disconnected', () => {
+          if (unmounted || peer.destroyed) return;
+          setNetStatus('reconnecting');
+          setNetMessage('সার্ভারের সাথে পুনরায় সংযোগ হচ্ছে...');
+          try {
+            peer.reconnect();
+          } catch {}
+        });
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        peer.on('error', (err: any) => {
+          if (unmounted) return;
+          const errType = err?.type || '';
+          if (host && errType === 'unavailable-id' && hostAttempt < 8) {
+            hostAttempt++;
+            setNetStatus('reconnecting');
+            setNetMessage(`আগের রুম সেশন বন্ধ হচ্ছে (${hostAttempt})...`);
+            if (hostRetryTimer) clearTimeout(hostRetryTimer);
+            hostRetryTimer = setTimeout(startPeer, 1500);
+          } else if (!host && errType === 'peer-unavailable') {
+            if (guestAttempt < 10) {
+              guestAttempt++;
+              setNetStatus('reconnecting');
+              setNetMessage(`রুম ${code}-এর হোস্টকে খোঁজা হচ্ছে (${guestAttempt})...`);
+              if (guestConnectTimer) clearTimeout(guestConnectTimer);
+              guestConnectTimer = setTimeout(connectGuestToHost, 1800);
+            } else {
+              setNetStatus('error');
+              setNetMessage(`রুম ${code} এখন অফলাইন বা হোস্ট রুম ছেড়েছেন।`);
+            }
+          } else if (!host && errType === 'unavailable-id' && guestAttempt < 6) {
+            guestAttempt++;
+            if (hostRetryTimer) clearTimeout(hostRetryTimer);
+            hostRetryTimer = setTimeout(startPeer, 900);
+          } else if (errType === 'network' || errType === 'server-error' || errType === 'socket-error') {
+            setNetStatus('reconnecting');
+            setNetMessage('নেটওয়ার্ক সংযোগ বিচ্ছিন্ন — আবার চেষ্টা হচ্ছে...');
+            if (hostRetryTimer) clearTimeout(hostRetryTimer);
+            hostRetryTimer = setTimeout(startPeer, 2500);
+          }
+        });
+      };
+
+      startPeer();
     });
 
     return () => {
       unmounted = true;
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
       if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
       if (memeTimerRef.current) clearTimeout(memeTimerRef.current);
+      cleanupPeerOnly();
       try {
-        peerRef.current?.destroy();
+        bcRef.current?.close();
       } catch {}
+      bcRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reconnectSeed]);
 
   // Lobby Handlers
   const handleUpdateProfile = (name: string, token: PlayerTokenType) => {
+    setDraftName(name);
+    setDraftToken(token);
+    profileRef.current = { name, token };
+    try {
+      sessionStorage.setItem(`bn_mono_profile_${roomCode}`, JSON.stringify({ name, token }));
+    } catch {}
+
     const next = {
       ...state,
       players: state.players.map((p) =>
-        p.id === localPlayerId ? { ...p, name: name || 'কোটিপতি বস', token } : p
+        p.id === localPlayerId ? { ...p, name, token } : p
       ),
     };
     if (isHost) {
@@ -1613,8 +2077,43 @@ export default function GameClient() {
       setState(next);
       broadcastToPeers({
         type: 'ACTION',
-        action: { type: 'UPDATE_PROFILE', id: localPlayerId, name, token },
+        action: { type: 'UPDATE_PROFILE', id: localPlayerId, name: name.trim() || 'বন্ধু খেলোয়াড়', token },
       });
+    }
+  };
+
+  const handleJoinRoomCode = (rawInput: string) => {
+    let targetCode = rawInput.trim();
+    if (!targetCode) return;
+    try {
+      if (targetCode.includes('room=')) {
+        const parsed = new URL(
+          targetCode.startsWith('http')
+            ? targetCode
+            : `https://dummy.local/${targetCode.replace(/^\/+/, '')}`
+        );
+        const r = parsed.searchParams.get('room');
+        if (r) targetCode = r.trim();
+      }
+    } catch {}
+    targetCode = targetCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (!targetCode) return;
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set('room', targetCode);
+      window.location.href = u.toString();
+    } catch {
+      window.location.search = `?room=${targetCode}`;
+    }
+  };
+
+  const handleCreateNewRoom = () => {
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete('room');
+      window.location.href = u.toString();
+    } catch {
+      window.location.href = window.location.pathname;
     }
   };
 
@@ -1677,8 +2176,9 @@ export default function GameClient() {
     const next: GameState = {
       ...state,
       started: true,
-      players: state.players.map((p) => ({
+      players: state.players.map((p, idx) => ({
         ...p,
+        name: p.name.trim() || (idx === 0 ? 'কোটিপতি বস' : 'বন্ধু খেলোয়াড়'),
         money: state.rules.startingCash,
       })),
     };
@@ -2456,12 +2956,22 @@ export default function GameClient() {
         isHost={isHost}
         roomCode={roomCode}
         localPlayer={localPlayer}
+        draftName={draftName}
+        draftToken={draftToken}
+        netStatus={netStatus}
+        netMessage={netMessage}
+        guestSynced={guestSynced}
+        inviteCopied={inviteCopied}
+        isLocalhost={isLocalhostOrigin}
         onUpdateProfile={handleUpdateProfile}
         onAddBot={handleAddBot}
         onRemovePlayer={handleRemovePlayer}
         onUpdateRules={handleUpdateRules}
         onStartGame={handleStartGame}
         onCopyLink={copyRoomInviteLink}
+        onReconnect={() => setReconnectSeed((s) => s + 1)}
+        onJoinRoomCode={handleJoinRoomCode}
+        onCreateNewRoom={handleCreateNewRoom}
       />
 
       {/* DESKTOP SIDE-SPACE HUD (Modern Glassmorphic Left & Right Sidebars in Empty Margins) */}
@@ -2544,8 +3054,12 @@ export default function GameClient() {
             {/* Top-Right Room/Invite Card + Live Reaction Card */}
             <div className="w-full flex flex-col gap-2 pointer-events-auto">
               <div className="retro-panel-dark p-2 flex items-center justify-between gap-1.5">
-                <span className="retro-lcd px-2 py-0.5 text-[10px] font-mono font-bold">
-                  {roomCode}
+                <span
+                  className="retro-lcd px-2 py-0.5 text-[10px] font-mono font-bold inline-flex items-center gap-1"
+                  title={netMessage}
+                >
+                  <span>{netStatus === 'connected' ? '🟢' : netStatus === 'error' ? '🔴' : '🟡'}</span>
+                  <span>{roomCode}</span>
                 </span>
                 <div className="flex items-center gap-1">
                   <button
