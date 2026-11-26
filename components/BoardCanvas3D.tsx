@@ -245,15 +245,15 @@ function createCardTopTexture(kind: 'CHEST' | 'CHANCE', lang: Language = 'bn'): 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = isChance ? '#fde047' : '#ffffff';
-  ctx.font = 'bold 46px serif';
-  ctx.fillText(isChance ? '❓' : '🧰', 128, 60);
+  ctx.font = 'bold 50px serif';
+  ctx.fillText(isChance ? '❓' : '🧰', 128, 62);
 
   if (lang === 'en') {
-    ctx.font = '900 22px sans-serif';
-    ctx.fillText(isChance ? 'CHANCE' : 'COMMUNITY CHEST', 128, 114);
+    ctx.font = '900 24px sans-serif';
+    ctx.fillText(isChance ? 'CHANCE' : 'COMMUNITY CHEST', 128, 116, 220);
   } else {
-    ctx.font = '900 26px "Noto Sans Bengali", sans-serif';
-    ctx.fillText(isChance ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা', 128, 114);
+    ctx.font = '900 28px "Noto Sans Bengali", sans-serif';
+    ctx.fillText(isChance ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা', 128, 116, 220);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -342,14 +342,14 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
 
   if (lang === 'en') {
     ctx.fillStyle = '#fde047';
-    ctx.font = '900 62px "Noto Sans", sans-serif';
+    ctx.font = '900 68px "Noto Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('BANGLA MONOPOLY', 0, -14);
+    ctx.fillText('BANGLA MONOPOLY', 0, -14, 880);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 28px "Noto Sans", sans-serif';
-    ctx.fillText('THE FUN GAME OF GETTING RICH • BANGLADESH', 0, 44);
+    ctx.font = '900 32px "Noto Sans", sans-serif';
+    ctx.fillText('THE FUN GAME OF GETTING RICH • BANGLADESH', 0, 44, 880);
 
     // Card box - Community Chest (Pink)
     ctx.fillStyle = '#db2777';
@@ -358,8 +358,8 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
     ctx.lineWidth = 6;
     ctx.strokeRect(-420, -435, 320, 180);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 28px sans-serif';
-    ctx.fillText('COMMUNITY CHEST', -260, -345);
+    ctx.font = '900 32px sans-serif';
+    ctx.fillText('COMMUNITY CHEST', -260, -345, 290);
 
     // Card box - Chance (Dark Green)
     ctx.fillStyle = '#14532d';
@@ -368,18 +368,18 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
     ctx.lineWidth = 6;
     ctx.strokeRect(100, 255, 320, 180);
     ctx.fillStyle = '#fde047';
-    ctx.font = '900 36px sans-serif';
-    ctx.fillText('CHANCE', 260, 345);
+    ctx.font = '900 38px sans-serif';
+    ctx.fillText('CHANCE', 260, 345, 290);
   } else {
     ctx.fillStyle = '#fde047';
-    ctx.font = '900 70px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+    ctx.font = '900 76px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('ধনী হবার মজার খেলা', 0, -14);
+    ctx.fillText('ধনী হবার মজার খেলা', 0, -14, 880);
 
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 34px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
-    ctx.fillText('বাংলা মনোপলি • বাংলাদেশ', 0, 44);
+    ctx.font = '900 36px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+    ctx.fillText('বাংলা মনোপলি • বাংলাদেশ', 0, 44, 880);
 
     // Card box - ভাগ্য পরীক্ষা (Pink)
     ctx.fillStyle = '#db2777';
@@ -388,8 +388,8 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
     ctx.lineWidth = 6;
     ctx.strokeRect(-420, -435, 320, 180);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '900 36px "Noto Sans Bengali", sans-serif';
-    ctx.fillText('ভাগ্য পরীক্ষা', -260, -345);
+    ctx.font = '900 40px "Noto Sans Bengali", sans-serif';
+    ctx.fillText('ভাগ্য পরীক্ষা', -260, -345, 290);
 
     // Card box - সুযোগ গ্রহণ (Dark Green)
     ctx.fillStyle = '#14532d';
@@ -398,10 +398,31 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
     ctx.lineWidth = 6;
     ctx.strokeRect(100, 255, 320, 180);
     ctx.fillStyle = '#fde047';
-    ctx.font = '900 36px "Noto Sans Bengali", sans-serif';
-    ctx.fillText('সুযোগ গ্রহণ', 260, 345);
+    ctx.font = '900 40px "Noto Sans Bengali", sans-serif';
+    ctx.fillText('সুযোগ গ্রহণ', 260, 345, 290);
   }
   ctx.restore();
+
+  // Helper for guaranteed zero-overflow ultra-bold text
+  const drawFittedBoardText = (
+    text: string,
+    x: number,
+    y: number,
+    maxW: number,
+    preferredSize: number,
+    minSize: number,
+    fontWeight: string,
+    fontFamily: string
+  ) => {
+    let size = preferredSize;
+    ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
+    const measured = ctx.measureText(text).width;
+    if (measured > maxW && measured > 0) {
+      size = Math.max(minSize, Math.floor(preferredSize * (maxW / measured)));
+      ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
+    }
+    ctx.fillText(text, x, y, maxW);
+  };
 
   // 5. Edge Tiles
   const drawEdgeTile = (
@@ -429,6 +450,11 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
     ctx.strokeRect(-w / 2, -h / 2, w, h);
 
     const displayName = lang === 'en' && tile.shortEn ? tile.shortEn : tile.short;
+    const fontFam =
+      lang === 'en'
+        ? 'sans-serif'
+        : '"Hind Siliguri", "Noto Sans Bengali", sans-serif';
+    const maxTextW = w - 16;
 
     if (tile.type === 'PROPERTY') {
       const bandH = h * 0.24;
@@ -441,22 +467,20 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
       ctx.lineTo(w / 2, -h / 2 + bandH);
       ctx.stroke();
 
-      ctx.fillStyle = '#052e16';
-      ctx.font = lang === 'en' ? '700 21px sans-serif' : '700 24px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+      ctx.fillStyle = '#021a0d';
       ctx.textAlign = 'center';
       const words = displayName.split(' ');
       if (words.length > 1) {
-        ctx.fillText(words[0], 0, -h / 2 + bandH + 38);
-        ctx.fillText(words.slice(1).join(' '), 0, -h / 2 + bandH + 68);
+        drawFittedBoardText(words[0], 0, -h / 2 + bandH + 38, maxTextW, 28, 19, '900', fontFam);
+        drawFittedBoardText(words.slice(1).join(' '), 0, -h / 2 + bandH + 70, maxTextW, 28, 19, '900', fontFam);
       } else {
-        ctx.fillText(displayName, 0, -h / 2 + bandH + 52);
+        drawFittedBoardText(displayName, 0, -h / 2 + bandH + 54, maxTextW, 30, 20, '900', fontFam);
       }
 
-      ctx.font = '800 26px "Hind Siliguri", sans-serif';
-      ctx.fillText(`৳${tile.price}`, 0, h / 2 - 22);
+      ctx.fillStyle = '#021a0d';
+      drawFittedBoardText(`৳${tile.price}`, 0, h / 2 - 20, maxTextW, 32, 22, '900', '"Hind Siliguri", sans-serif');
     } else {
-      ctx.fillStyle = '#052e16';
-      ctx.font = lang === 'en' ? '700 20px sans-serif' : '700 23px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+      ctx.fillStyle = '#021a0d';
       ctx.textAlign = 'center';
       const nonPropName =
         tile.type === 'CHANCE'
@@ -464,31 +488,39 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
           : tile.type === 'CHEST'
           ? (lang === 'en' ? 'Chest' : 'ভাগ্য পরীক্ষা')
           : displayName;
-      ctx.fillText(nonPropName, 0, -h / 2 + 36);
 
-      ctx.font = '700 76px serif';
+      const npWords = nonPropName.split(' ');
+      if (npWords.length > 1 && nonPropName.length > 8) {
+        drawFittedBoardText(npWords[0], 0, -h / 2 + 32, maxTextW, 25, 18, '900', fontFam);
+        drawFittedBoardText(npWords.slice(1).join(' '), 0, -h / 2 + 60, maxTextW, 25, 18, '900', fontFam);
+      } else {
+        drawFittedBoardText(nonPropName, 0, -h / 2 + 40, maxTextW, 27, 19, '900', fontFam);
+      }
+
       if (tile.type === 'CHANCE') {
         ctx.fillStyle = '#dc2626';
-        ctx.fillText('?', 0, 28);
+        ctx.font = '900 82px serif';
+        ctx.fillText('?', 0, 30);
       } else if (tile.type === 'CHEST') {
         ctx.fillStyle = '#db2777';
-        ctx.fillText('🧰', 0, 26);
+        ctx.font = '900 82px serif';
+        ctx.fillText('🧰', 0, 28);
       } else if (tile.type === 'RAILROAD') {
         ctx.fillStyle = '#0f172a';
-        ctx.font = '700 60px serif';
-        ctx.fillText('🚂', 0, 20);
-        ctx.font = '800 25px "Hind Siliguri", sans-serif';
-        ctx.fillText('৳200', 0, h / 2 - 22);
+        ctx.font = '900 66px serif';
+        ctx.fillText('🚂', 0, 24);
+        ctx.fillStyle = '#021a0d';
+        drawFittedBoardText('৳200', 0, h / 2 - 20, maxTextW, 30, 22, '900', '"Hind Siliguri", sans-serif');
       } else if (tile.type === 'UTILITY') {
-        ctx.font = '700 60px serif';
-        ctx.fillText(tile.id === 12 ? '💡' : '🚰', 0, 20);
-        ctx.font = '800 25px "Hind Siliguri", sans-serif';
-        ctx.fillText('৳150', 0, h / 2 - 22);
+        ctx.font = '900 66px serif';
+        ctx.fillText(tile.id === 12 ? '💡' : '🚰', 0, 24);
+        ctx.fillStyle = '#021a0d';
+        drawFittedBoardText('৳150', 0, h / 2 - 20, maxTextW, 30, 22, '900', '"Hind Siliguri", sans-serif');
       } else if (tile.type === 'TAX') {
-        ctx.font = '700 54px serif';
-        ctx.fillText(tile.id === 4 ? '💰' : '💍', 0, 20);
-        ctx.font = '800 23px "Hind Siliguri", sans-serif';
-        ctx.fillText(`৳${tile.price}`, 0, h / 2 - 22);
+        ctx.font = '900 60px serif';
+        ctx.fillText(tile.id === 4 ? '💰' : '💍', 0, 22);
+        ctx.fillStyle = '#021a0d';
+        drawFittedBoardText(`৳${tile.price}`, 0, h / 2 - 20, maxTextW, 30, 22, '900', '"Hind Siliguri", sans-serif');
       }
     }
     ctx.restore();
@@ -531,13 +563,21 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
 
   // Tile 0: Bottom-right
   drawCorner(size - outerPad - cornerPx, size - outerPad - cornerPx, () => {
-    ctx.fillStyle = '#052e16';
-    ctx.font = lang === 'en' ? '700 20px sans-serif' : '700 22px "Noto Sans Bengali", sans-serif';
+    ctx.fillStyle = '#021a0d';
     ctx.textAlign = 'center';
-    ctx.fillText(lang === 'en' ? 'COLLECT ৳200 PASSING' : 'পার হলে ৳২০০ পাবেন', 0, -68);
+    drawFittedBoardText(
+      lang === 'en' ? 'COLLECT ৳200 PASSING' : 'পার হলে ৳২০০ পাবেন',
+      0,
+      -70,
+      cornerPx - 24,
+      25,
+      18,
+      '900',
+      lang === 'en' ? 'sans-serif' : '"Noto Sans Bengali", sans-serif'
+    );
     ctx.fillStyle = '#b91c1c';
-    ctx.font = lang === 'en' ? '900 52px sans-serif' : '900 44px "Noto Sans Bengali", sans-serif';
-    ctx.fillText(lang === 'en' ? 'GO' : 'যাত্রা শুরু', 0, -4);
+    ctx.font = lang === 'en' ? '900 58px sans-serif' : '900 48px "Noto Sans Bengali", sans-serif';
+    ctx.fillText(lang === 'en' ? 'GO' : 'যাত্রা শুরু', 0, -4, cornerPx - 20);
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(-65, 58, 125, 18);
     ctx.beginPath();
@@ -561,35 +601,67 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
       ctx.fillRect(cornerPx / 2 - box + b * (box / 5), -cornerPx / 2 + 12, 6, box - 24);
     }
     ctx.fillStyle = '#ffffff';
-    ctx.font = lang === 'en' ? '800 22px sans-serif' : '800 24px "Noto Sans Bengali", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(lang === 'en' ? 'IN JAIL' : 'জেলের ভিতরে', cornerPx / 2 - box / 2, -cornerPx / 2 + box / 2 + 10);
+    drawFittedBoardText(
+      lang === 'en' ? 'IN JAIL' : 'জেলের ভিতরে',
+      cornerPx / 2 - box / 2,
+      -cornerPx / 2 + box / 2 + 10,
+      box - 16,
+      26,
+      18,
+      '900',
+      lang === 'en' ? 'sans-serif' : '"Noto Sans Bengali", sans-serif'
+    );
 
-    ctx.fillStyle = '#052e16';
-    ctx.font = lang === 'en' ? '800 22px sans-serif' : '800 24px "Noto Sans Bengali", sans-serif';
-    ctx.fillText(lang === 'en' ? 'JUST VISITING' : 'পরিদর্শন', 0, cornerPx / 2 - 22);
+    ctx.fillStyle = '#021a0d';
+    drawFittedBoardText(
+      lang === 'en' ? 'JUST VISITING' : 'পরিদর্শন',
+      0,
+      cornerPx / 2 - 20,
+      cornerPx - 24,
+      26,
+      18,
+      '900',
+      lang === 'en' ? 'sans-serif' : '"Noto Sans Bengali", sans-serif'
+    );
   });
 
   // Tile 20: Top-left
   drawCorner(outerPad, outerPad, () => {
     ctx.rotate((3 * Math.PI) / 4);
-    ctx.font = '700 66px serif';
+    ctx.font = '700 70px serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🪑', 0, -10);
+    ctx.fillText('🪑', 0, -12);
     ctx.fillStyle = '#b91c1c';
-    ctx.font = lang === 'en' ? '900 28px sans-serif' : '900 32px "Noto Sans Bengali", sans-serif';
-    ctx.fillText(lang === 'en' ? 'FREE PARKING' : 'বিশ্রামাগার', 0, 62);
+    drawFittedBoardText(
+      lang === 'en' ? 'FREE PARKING' : 'বিশ্রামাগার',
+      0,
+      64,
+      cornerPx - 20,
+      36,
+      24,
+      '900',
+      lang === 'en' ? 'sans-serif' : '"Noto Sans Bengali", sans-serif'
+    );
   });
 
   // Tile 30: Top-right
   drawCorner(size - outerPad - cornerPx, outerPad, () => {
     ctx.rotate((-3 * Math.PI) / 4);
-    ctx.font = '700 66px serif';
+    ctx.font = '700 70px serif';
     ctx.textAlign = 'center';
-    ctx.fillText('👮', 0, -10);
+    ctx.fillText('👮', 0, -12);
     ctx.fillStyle = '#1e3a8a';
-    ctx.font = lang === 'en' ? '900 30px sans-serif' : '900 34px "Noto Sans Bengali", sans-serif';
-    ctx.fillText(lang === 'en' ? 'GO TO JAIL!' : 'জেলে যাও!', 0, 62);
+    drawFittedBoardText(
+      lang === 'en' ? 'GO TO JAIL!' : 'জেলে যাও!',
+      0,
+      64,
+      cornerPx - 20,
+      38,
+      24,
+      '900',
+      lang === 'en' ? 'sans-serif' : '"Noto Sans Bengali", sans-serif'
+    );
   });
 
   ctx.strokeStyle = '#0f2916';
