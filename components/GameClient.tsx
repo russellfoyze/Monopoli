@@ -1,0 +1,2953 @@
+'use client';
+
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import BoardCanvas3D, { BoardCanvas3DHandle, CameraPresetType } from './BoardCanvas3D';
+import LobbyModal from './LobbyModal';
+import SoundboardBar from './SoundboardBar';
+import DeedModal from './modals/DeedModal';
+import CardModal from './modals/CardModal';
+import AuctionModal from './modals/AuctionModal';
+import PropertiesModal from './modals/PropertiesModal';
+import TradeModal from './modals/TradeModal';
+import VictoryModal from './modals/VictoryModal';
+import {
+  BOARD_TILES,
+  CHANCE_CARDS,
+  CHEST_CARDS,
+  PLAYER_PALETTE,
+  TOKEN_LIST,
+  BOT_NAMES,
+  Card,
+  GameState,
+  HouseRules,
+  LiveAuction,
+  Player,
+  PlayerTokenType,
+  TradeOffer,
+} from '@/lib/boardData';
+import {
+  calculateRent,
+  playerOwnsFullSet,
+  evaluateBotBid,
+  evaluateBotTrade,
+  findBotTradeProposal,
+  liquidateBotAssets,
+  buildBotHouses,
+  applyBankruptcyToState,
+  applyTradeToState,
+  applyCardActionToState,
+  advanceTurnState,
+} from '@/lib/gameLogic';
+import { soundEngine } from '@/lib/soundEngine';
+
+const INITIAL_RULES: HouseRules = {
+  startingCash: 1000,
+  doubleRent: true,
+  freeParking: true,
+  auctions: true,
+  jailRent: true,
+  goDouble: false,
+};
+
+const INITIAL_PLAYERS: Player[] = [
+  {
+    id: 'local-host',
+    name: 'কোটিপতি বস',
+    color: '#dc2626',
+    token: 'tophat',
+    money: 1000,
+    position: 0,
+    isBot: false,
+    inJail: false,
+    jailTurns: 0,
+    jailCards: 0,
+    bankrupt: false,
+  },
+  {
+    id: 'bot-1',
+    name: 'জমিদার কাশেম',
+    color: '#2563eb',
+    token: 'car',
+    money: 1000,
+    position: 0,
+    isBot: true,
+    inJail: false,
+    jailTurns: 0,
+    jailCards: 0,
+    bankrupt: false,
+  },
+];
+
+interface ChatMessageItem {
+  id: number;
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  senderToken: PlayerTokenType;
+  text: string;
+  time: string;
+}
+
+const MEME_BUBBLE_LABELS: Record<string, string> = {
+  garib: '🤣 গরিব দেখে সবাই ভাড়া নেয়!',
+  alag_level: '😎 আলাদা লেভেলের চাল!',
+  chin_tapak: '😈 চিন তাপাক ডাম ডাম!',
+  kya_ho_gaya: '😭 ভাই এটা কী হয়ে গেল?!',
+  sun_raha: '🤯 এটা আমি কী শুনলাম?!',
+  faaaah: '😱 ফাঁআআআহ! সব শেষ!',
+  depression: '💀 ডিপ্রেশন লেভেল ১০০%!',
+  tuturu: '💃 টু টুরু টু! জমে ক্ষীর!',
+  laugh: '😂 হাহাহা! দারুণ মজা!',
+  khela: '💃 দারুণ জমেছে আজকে!',
+  maro: '😭 ভাই এত ভাড়া কে দেয়!',
+  taka: '💸 টাকা দাও আগে!',
+  kemon: '😈 কেমন চাল দিলাম?',
+  airhorn: '🎺 শাবাশ, জমে গেছে!',
+};
+
+function DieFace2D({
+  value,
+  shaking,
+  size = 'md',
+}: {
+  value: number;
+  shaking: boolean;
+  size?: 'sm' | 'md';
+}) {
+  const pipsByVal: Record<number, number[]> = {
+    1: [4],
+    2: [0, 8],
+    3: [0, 4, 8],
+    4: [0, 2, 6, 8],
+    5: [0, 2, 4, 6, 8],
+    6: [0, 2, 3, 5, 6, 8],
+  };
+  const active = pipsByVal[value] || pipsByVal[1];
+  const dim = size === 'sm' ? 'w-6 h-6 p-1' : 'w-7 h-7 p-1';
+  const dot = size === 'sm' ? 'w-1 h-1' : 'w-1.5 h-1.5';
+
+  return (
+    <div
+      className={`${dim} rounded-lg bg-gradient-to-br from-white to-slate-200 border border-slate-400/60 shadow-[0_2px_6px_rgba(0,0,0,0.45),inset_0_1px_0_#fff] grid grid-cols-3 grid-rows-3 place-items-center ${
+        shaking ? 'animate-dice-shake' : ''
+      }`}
+    >
+      {Array.from({ length: 9 }).map((_, idx) => (
+        <span
+          key={idx}
+          className={`rounded-full ${dot} ${
+            active.includes(idx) ? 'bg-slate-900' : 'opacity-0'
+          }`}
+        />
+      ))}
+    </div>
+  );
+}
+
+export default function GameClient() {
+  const [state, setState] = useState<GameState>({
+    started: false,
+    turnNumber: 1,
+    turnIndex: 0,
+    turnPhase: 'ROLL',
+    dice: [1, 1],
+    doublesStreak: 0,
+    freeParkingPot: 0,
+    rules: INITIAL_RULES,
+    players: INITIAL_PLAYERS,
+    propertyOwners: {},
+    houses: {},
+    mortgaged: {},
+    auction: null,
+    pendingTrade: null,
+  });
+
+  const [localPlayerId, setLocalPlayerId] = useState<string>('local-host');
+  const [isHost, setIsHost] = useState<boolean>(true);
+  const [roomCode, setRoomCode] = useState<string>('BANGLA');
+  const [cameraPreset, setCameraPreset] = useState<CameraPresetType>('classic');
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [isAnimating, setIsAnimating] = useState<boolean>(false);
+
+  // Modals & Overlays
+  const [inspectedTileId, setInspectedTileId] = useState<number | null>(null);
+  const [activeCard, setActiveCard] = useState<{ card: Card; deck: 'CHANCE' | 'CHEST' } | null>(null);
+  const [isPropsModalOpen, setIsPropsModalOpen] = useState<boolean>(false);
+  const [isTradeModalOpen, setIsTradeModalOpen] = useState<boolean>(false);
+  const [tradeTargetId, setTradeTargetId] = useState<string | null>(null);
+  const [tradeReqTileId, setTradeReqTileId] = useState<number | null>(null);
+  const [incomingTrade, setIncomingTrade] = useState<TradeOffer | null>(null);
+
+  // Viral Meme Dialogue Popup
+  const [memeInfo, setMemeInfo] = useState<{ tag: string; text: string; visible: boolean } | null>(null);
+  const memeTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Floating HUD Cash Delta Popups (+/- Taka)
+  const [cashDeltas, setCashDeltas] = useState<Record<string, { delta: number; key: number }>>({});
+  const prevMoneyRef = useRef<Record<string, number>>({});
+  const cashDeltaKeyRef = useRef<number>(1);
+  const cashTimersRef = useRef<Record<string, NodeJS.Timeout>>({});
+
+  // User-Icon Live Speech / Message Bubbles
+  const [playerBubbles, setPlayerBubbles] = useState<
+    Record<string, { text: string; kind: 'chat' | 'sfx'; key: number }>
+  >({});
+  const bubbleKeyRef = useRef<number>(1);
+  const bubbleTimersRef = useRef<Record<string, NodeJS.Timeout>>({});
+
+  // Logs & Chat Drawer
+  const [logs, setLogs] = useState<string[]>([
+    '🎲 বাংলা মনোপলিতে স্বাগতম! বন্ধুদের সাথে আড্ডা আর জমির খেলা শুরু হোক!',
+  ]);
+  const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
+  const [chatInput, setChatInput] = useState<string>('');
+  const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
+  const [chatTab, setChatTab] = useState<'all' | 'chat' | 'logs'>('all');
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
+  const [isCameraMenuOpen, setIsCameraMenuOpen] = useState<boolean>(false);
+  const [isOptionsMenuOpen, setIsOptionsMenuOpen] = useState<boolean>(false);
+  const [inviteCopied, setInviteCopied] = useState<boolean>(false);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraMenuRef = useRef<HTMLDivElement | null>(null);
+  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const isChatOpenRef = useRef<boolean>(false);
+  isChatOpenRef.current = isChatOpen;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const sync = () => setIsDesktop(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!isCameraMenuOpen && !isOptionsMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (cameraMenuRef.current && !cameraMenuRef.current.contains(e.target as Node)) {
+        setIsCameraMenuOpen(false);
+      }
+      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
+        setIsOptionsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [isCameraMenuOpen, isOptionsMenuOpen]);
+
+  // 3D Canvas Ref
+  const canvasRef = useRef<BoardCanvas3DHandle | null>(null);
+
+  // PeerJS References
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const peerRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const hostConnRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const guestConnsRef = useRef<any[]>([]);
+
+  // Timers & Animation Locks
+  const auctionTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isAnimatingRef = useRef<boolean>(false);
+  const pendingCardRef = useRef<(() => void) | null>(null);
+  const lastBotTradeTurnRef = useRef<number>(0);
+
+  // Latest Refs for async callbacks & peer events
+  const stateRef = useRef<GameState>(state);
+  stateRef.current = state;
+  const isHostRef = useRef<boolean>(isHost);
+  isHostRef.current = isHost;
+  const localPlayerIdRef = useRef<string>(localPlayerId);
+  localPlayerIdRef.current = localPlayerId;
+
+  const setAnimLock = useCallback((locked: boolean) => {
+    isAnimatingRef.current = locked;
+    setIsAnimating(locked);
+  }, []);
+
+  // Add Log Message Helper
+  const addLog = useCallback((msg: string) => {
+    setLogs((prev) => [msg, ...prev.slice(0, 45)]);
+  }, []);
+
+  // Show Floating Speech/Dialogue Bubble Right By User's Icon
+  const triggerPlayerBubble = useCallback(
+    (playerId: string, text: string, kind: 'chat' | 'sfx' = 'chat') => {
+      if (!playerId) return;
+      const key = bubbleKeyRef.current++;
+      setPlayerBubbles((prev) => ({
+        ...prev,
+        [playerId]: { text, kind, key },
+      }));
+      if (bubbleTimersRef.current[playerId]) {
+        clearTimeout(bubbleTimersRef.current[playerId]);
+      }
+      bubbleTimersRef.current[playerId] = setTimeout(() => {
+        setPlayerBubbles((prev) => {
+          if (prev[playerId]?.key !== key) return prev;
+          const copy = { ...prev };
+          delete copy[playerId];
+          return copy;
+        });
+      }, 3600);
+    },
+    []
+  );
+
+  // Add Structured Chat Entry With User Avatar + Trigger User Bubble
+  const pushChatMessage = useCallback(
+    (senderId: string, senderName: string, text: string) => {
+      const senderPlayer = stateRef.current.players.find(
+        (p) => p.id === senderId || p.name === senderName
+      );
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const item: ChatMessageItem = {
+        id: bubbleKeyRef.current++,
+        senderId: senderPlayer?.id || senderId,
+        senderName: senderPlayer?.name || senderName,
+        senderColor: senderPlayer?.color || '#15803d',
+        senderToken: senderPlayer?.token || 'tophat',
+        text,
+        time,
+      };
+      setChatMessages((prev) => [item, ...prev.slice(0, 49)]);
+      addLog(`💬 ${item.senderName}: ${text}`);
+      if (senderPlayer) {
+        triggerPlayerBubble(senderPlayer.id, text, 'chat');
+      }
+      if (!isChatOpenRef.current) {
+        setUnreadChatCount((c) => Math.min(99, c + 1));
+      }
+    },
+    [addLog, triggerPlayerBubble]
+  );
+
+  const openTradeWith = useCallback((playerId?: string | null, tileId?: number | null) => {
+    setTradeTargetId(playerId ?? null);
+    setTradeReqTileId(tileId ?? null);
+    setIsTradeModalOpen(true);
+  }, []);
+
+  const focusMessagePlayer = useCallback((player: Player) => {
+    setIsChatOpen(true);
+    setChatTab('chat');
+    setUnreadChatCount(0);
+    const mention = `@${player.name} `;
+    setChatInput((prev) => (prev.startsWith(mention) ? prev : `${mention}${prev}`));
+    setTimeout(() => {
+      chatInputRef.current?.focus();
+    }, 60);
+  }, []);
+
+  // Show Toast / Meme Helper
+  const triggerMeme = useCallback((tag: string, text: string) => {
+    setMemeInfo({ tag, text, visible: true });
+    if (memeTimerRef.current) clearTimeout(memeTimerRef.current);
+    memeTimerRef.current = setTimeout(() => {
+      setMemeInfo((prev) => (prev ? { ...prev, visible: false } : null));
+    }, 2800);
+  }, []);
+
+  useEffect(() => {
+    soundEngine.setMemeCallback(triggerMeme);
+  }, [triggerMeme]);
+
+  useEffect(() => {
+    if (isChatOpen) setUnreadChatCount(0);
+  }, [isChatOpen]);
+
+  useEffect(() => {
+    const timersMap = cashTimersRef.current;
+    const bubbleTimersMap = bubbleTimersRef.current;
+    return () => {
+      Object.values(timersMap).forEach(clearTimeout);
+      Object.values(bubbleTimersMap).forEach(clearTimeout);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!state.started) {
+      prevMoneyRef.current = {};
+      Object.values(cashTimersRef.current).forEach(clearTimeout);
+      cashTimersRef.current = {};
+      setCashDeltas({});
+      Object.values(bubbleTimersRef.current).forEach(clearTimeout);
+      bubbleTimersRef.current = {};
+      setPlayerBubbles({});
+      return;
+    }
+
+    const nextPrev: Record<string, number> = {};
+    const changed: Array<{ id: string; delta: number; key: number }> = [];
+
+    state.players.forEach((p) => {
+      nextPrev[p.id] = p.money;
+      const oldMoney = prevMoneyRef.current[p.id];
+      if (typeof oldMoney === 'number' && oldMoney !== p.money) {
+        const key = cashDeltaKeyRef.current++;
+        changed.push({ id: p.id, delta: p.money - oldMoney, key });
+      }
+    });
+
+    prevMoneyRef.current = nextPrev;
+
+    if (changed.length > 0) {
+      setCashDeltas((prev) => {
+        const copy = { ...prev };
+        changed.forEach((c) => {
+          copy[c.id] = { delta: c.delta, key: c.key };
+        });
+        return copy;
+      });
+
+      changed.forEach((c) => {
+        if (cashTimersRef.current[c.id]) clearTimeout(cashTimersRef.current[c.id]);
+        cashTimersRef.current[c.id] = setTimeout(() => {
+          setCashDeltas((prev) => {
+            if (prev[c.id]?.key !== c.key) return prev;
+            const copy = { ...prev };
+            delete copy[c.id];
+            return copy;
+          });
+        }, 1600);
+      });
+    }
+  }, [state.started, state.players]);
+
+  const victoryWinnerId =
+    state.started && state.players.filter((p) => !p.bankrupt).length === 1
+      ? state.players.find((p) => !p.bankrupt)?.id ?? null
+      : null;
+
+  useEffect(() => {
+    if (!victoryWinnerId) return;
+    const corners = [0, 10, 20, 30];
+    const timers: NodeJS.Timeout[] = [];
+    corners.forEach((pos, idx) => {
+      timers.push(
+        setTimeout(() => {
+          canvasRef.current?.triggerTileEffect(pos, 'victory');
+        }, idx * 220)
+      );
+      timers.push(
+        setTimeout(() => {
+          canvasRef.current?.triggerTileEffect(pos, 'victory');
+        }, 1100 + idx * 220)
+      );
+    });
+    return () => timers.forEach(clearTimeout);
+  }, [victoryWinnerId]);
+
+  // PeerJS Broadcast Helper
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const broadcastToPeers = useCallback((msg: any) => {
+    if (isHostRef.current) {
+      guestConnsRef.current.forEach((conn) => {
+        if (conn && conn.open) conn.send(msg);
+      });
+    } else if (hostConnRef.current && hostConnRef.current.open) {
+      hostConnRef.current.send(msg);
+    }
+  }, []);
+
+  // Authoritative State Sync from Host
+  const syncAuthoritativeState = useCallback((nextState: GameState) => {
+    stateRef.current = nextState;
+    setState(nextState);
+    if (isHostRef.current) {
+      guestConnsRef.current.forEach((conn) => {
+        if (conn && conn.open) {
+          conn.send({ type: 'STATE_SYNC', state: nextState });
+        }
+      });
+    }
+  }, []);
+
+  // Resolve any other bots who fell into negative money (e.g. from COLLECT_ALL card)
+  const resolveSideBotDebts = useCallback(
+    (curState: GameState, activePlayerId: string): GameState => {
+      let next = curState;
+      for (const p of curState.players) {
+        if (!p.bankrupt && p.isBot && p.id !== activePlayerId && p.money < 0) {
+          const liq = liquidateBotAssets(next, p.id);
+          next = liq.nextState;
+          liq.logs.forEach((l) => addLog(l));
+          if (liq.stillInDebt) {
+            soundEngine.playViral('bankrupt');
+            addLog(`💀 ${p.name} সব হারিয়ে খেলা থেকে বিদায় নিলেন!`);
+            next = applyBankruptcyToState(next, p.id);
+          }
+        }
+      }
+      return next;
+    },
+    [addLog]
+  );
+
+  // End Turn Execution
+  const executeEndTurn = useCallback(() => {
+    const curState = stateRef.current;
+    const curPlayer = curState.players[curState.turnIndex];
+
+    if (curPlayer && !curPlayer.bankrupt && curPlayer.money < 0) {
+      addLog('⚠️ আগে বকেয়া টাকা শোধ করুন, নাহলে দেউলিয়া ঘোষণা করতে হবে!');
+      return;
+    }
+
+    const aliveCount = curState.players.filter((p) => !p.bankrupt).length;
+    if (aliveCount <= 1) return;
+
+    const nextState = advanceTurnState(curState);
+    syncAuthoritativeState(nextState);
+
+    const nextPlayer = nextState.players[nextState.turnIndex];
+    if (nextPlayer && nextPlayer.isBot && isHostRef.current) {
+      setTimeout(() => {
+        const latest = stateRef.current;
+        const bot = latest.players[latest.turnIndex];
+        if (!bot || bot.id !== nextPlayer.id || bot.bankrupt) return;
+
+        // If bot somehow entered turn in debt, liquidate or bankrupt first
+        if (bot.money < 0) {
+          const liq = liquidateBotAssets(latest, bot.id);
+          liq.logs.forEach((l) => addLog(l));
+          if (liq.stillInDebt) {
+            executeBankruptcy(bot.id);
+            return;
+          }
+          syncAuthoritativeState(liq.nextState);
+        }
+
+        // Bot uses Jail Free card automatically if jailed
+        const freshBot = stateRef.current.players.find((p) => p.id === bot.id);
+        if (freshBot && freshBot.inJail && freshBot.jailCards > 0) {
+          soundEngine.playCash();
+          addLog(`🎫 ${freshBot.name} জেল মুক্তির কার্ড দেখিয়ে বেরিয়ে এলেন!`);
+          syncAuthoritativeState({
+            ...stateRef.current,
+            players: stateRef.current.players.map((p) =>
+              p.id === freshBot.id
+                ? { ...p, inJail: false, jailTurns: 0, jailCards: p.jailCards - 1 }
+                : p
+            ),
+          });
+        }
+        executeRollDice();
+      }, 950);
+    }
+  }, [addLog, syncAuthoritativeState]);
+
+  // Declare Bankruptcy
+  const executeBankruptcy = useCallback((playerId: string) => {
+    const curState = stateRef.current;
+    const targetPlayer = curState.players.find((p) => p.id === playerId);
+    if (!targetPlayer || targetPlayer.bankrupt) return;
+
+    soundEngine.playViral('bankrupt');
+    addLog(`💀 ${targetPlayer.name} সব হারিয়ে খেলা থেকে বিদায় নিলেন!`);
+
+    const updatedState = applyBankruptcyToState(curState, playerId);
+    const alivePlayers = updatedState.players.filter((p) => !p.bankrupt);
+
+    if (alivePlayers.length === 1) {
+      soundEngine.playViral('jackpot');
+      syncAuthoritativeState(updatedState);
+      return;
+    }
+
+    const wasCurrentTurn = curState.players[curState.turnIndex]?.id === playerId;
+    syncAuthoritativeState(updatedState);
+
+    if (wasCurrentTurn) {
+      executeEndTurn();
+    }
+  }, [addLog, syncAuthoritativeState, executeEndTurn]);
+
+  // Check Bot Action Phase (Liquidate Debt, Bot Trading, Build Houses, End Turn)
+  const checkBotActionPhase = useCallback(
+    (playerId: string) => {
+      if (!isHostRef.current) return;
+      const curState = stateRef.current;
+      const bot = curState.players.find((p) => p.id === playerId);
+      if (!bot || !bot.isBot || bot.bankrupt) return;
+
+      const aliveCount = curState.players.filter((p) => !p.bankrupt).length;
+      if (aliveCount <= 1) return;
+
+      if (curState.turnPhase === 'ROLL') {
+        setTimeout(() => executeRollDice(), 950);
+        return;
+      }
+
+      if (curState.turnPhase === 'ACTION_DONE') {
+        setTimeout(() => {
+          let nextState = stateRef.current;
+          const botLatest = nextState.players.find((p) => p.id === playerId);
+          if (!botLatest || botLatest.bankrupt) return;
+
+          // 1. Liquidate assets if bot is in debt
+          if (botLatest.money < 0) {
+            const liq = liquidateBotAssets(nextState, playerId);
+            nextState = liq.nextState;
+            liq.logs.forEach((l) => addLog(l));
+            syncAuthoritativeState(nextState);
+
+            if (liq.stillInDebt) {
+              executeBankruptcy(playerId);
+              return;
+            }
+          }
+
+          // 2. Smart Bot Trading (Bot-to-Bot, or occasional Bot-to-Human if no modal active)
+          const botAfterLiq = nextState.players.find((p) => p.id === playerId);
+          if (botAfterLiq && !botAfterLiq.bankrupt) {
+            const canOfferHuman =
+              nextState.turnNumber - lastBotTradeTurnRef.current >= 3 &&
+              !incomingTrade &&
+              !activeCard;
+            const proposal = findBotTradeProposal(botAfterLiq, nextState, canOfferHuman);
+            if (proposal) {
+              const target = nextState.players.find((p) => p.id === proposal.toId);
+              if (target && target.isBot && evaluateBotTrade(proposal, nextState)) {
+                const traded = applyTradeToState(nextState, proposal);
+                if (traded) {
+                  nextState = traded;
+                  soundEngine.playCash();
+                  addLog(`🤝 ${botAfterLiq.name} এবং ${target.name}-এর মধ্যে জমি চুক্তি হলো!`);
+                  syncAuthoritativeState(nextState);
+                }
+              } else if (target && !target.isBot && canOfferHuman) {
+                lastBotTradeTurnRef.current = nextState.turnNumber;
+                if (target.id === localPlayerIdRef.current) {
+                  setIncomingTrade(proposal);
+                } else {
+                  broadcastToPeers({ type: 'TRADE_PROMPT', trade: proposal });
+                }
+              }
+            }
+          }
+
+          // 3. Build houses/hotels on complete color sets
+          const built = buildBotHouses(nextState, playerId);
+          if (built.builtAny) {
+            nextState = built.nextState;
+            soundEngine.playCash();
+            built.logs.forEach((l) => addLog(l));
+            syncAuthoritativeState(nextState);
+          }
+
+          executeEndTurn();
+        }, 850);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [addLog, broadcastToPeers, executeBankruptcy, executeEndTurn, syncAuthoritativeState]
+  );
+
+  // Landing Tile Resolution
+  const resolveLanding = useCallback(
+    (playerId: string, targetPos: number, diceTotal: number, rolledDouble: boolean) => {
+      const curState = stateRef.current;
+      const actualPlayer = curState.players.find((p) => p.id === playerId);
+      if (!actualPlayer) return;
+
+      const tile = BOARD_TILES[targetPos];
+
+      if (tile.type === 'GO') {
+        const bonus = curState.rules.goDouble ? 400 : 200;
+        soundEngine.playCash();
+        canvasRef.current?.triggerTileEffect(0, 'coins');
+        addLog(`💵 ${actualPlayer.name} যাত্রা শুরু ঘরে এসে বোনাস ৳${bonus} পেলেন!`);
+        const next: GameState = {
+          ...curState,
+          players: curState.players.map((p) =>
+            p.id === playerId ? { ...p, position: targetPos, money: p.money + bonus } : p
+          ),
+          turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+        };
+        syncAuthoritativeState(next);
+        checkBotActionPhase(playerId);
+      } else if (tile.type === 'TAX') {
+        soundEngine.playViral('tax');
+        addLog(`💸 ${actualPlayer.name} ${tile.name} বাবদ ৳${tile.price} ট্যাক্স দিলেন।`);
+        const next: GameState = {
+          ...curState,
+          freeParkingPot: curState.rules.freeParking
+            ? curState.freeParkingPot + tile.price
+            : curState.freeParkingPot,
+          players: curState.players.map((p) =>
+            p.id === playerId ? { ...p, position: targetPos, money: p.money - tile.price } : p
+          ),
+          turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+        };
+        syncAuthoritativeState(next);
+        checkBotActionPhase(playerId);
+      } else if (tile.type === 'PARKING') {
+        if (curState.rules.freeParking && curState.freeParkingPot > 0) {
+          const pot = curState.freeParkingPot;
+          soundEngine.playViral('jackpot');
+          canvasRef.current?.triggerTileEffect(20, 'jackpot');
+          triggerPlayerBubble(playerId, `🤑 ৳${pot} পেয়ে গেলাম!`, 'sfx');
+          addLog(`🪑 ${actualPlayer.name} বিশ্রামাগারে জমে থাকা ৳${pot} জিতে নিলেন!`);
+          const next: GameState = {
+            ...curState,
+            freeParkingPot: 0,
+            players: curState.players.map((p) =>
+              p.id === playerId ? { ...p, position: targetPos, money: p.money + pot } : p
+            ),
+            turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+          };
+          syncAuthoritativeState(next);
+          checkBotActionPhase(playerId);
+        } else {
+          addLog(`🪑 ${actualPlayer.name} বিশ্রামাগারে একটু জিরিয়ে নিচ্ছেন।`);
+          const next: GameState = {
+            ...curState,
+            players: curState.players.map((p) =>
+              p.id === playerId ? { ...p, position: targetPos } : p
+            ),
+            turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+          };
+          syncAuthoritativeState(next);
+          checkBotActionPhase(playerId);
+        }
+      } else if (tile.type === 'GOTOJAIL') {
+        soundEngine.playViral('jail');
+        canvasRef.current?.triggerTileEffect(10, 'jail');
+        triggerPlayerBubble(playerId, '🚨 ইশ, জেলে গেলাম!', 'sfx');
+        addLog(`🚨 আরে! ${actualPlayer.name} সোজা জেলে চলে গেলেন!`);
+        const next: GameState = {
+          ...curState,
+          players: curState.players.map((p) =>
+            p.id === playerId
+              ? { ...p, position: 10, inJail: true, jailTurns: 0 }
+              : p
+          ),
+          turnPhase: 'ACTION_DONE',
+          doublesStreak: 0,
+        };
+        syncAuthoritativeState(next);
+        checkBotActionPhase(playerId);
+      } else if (tile.type === 'CHANCE' || tile.type === 'CHEST') {
+        const intermediate: GameState = {
+          ...curState,
+          players: curState.players.map((p) =>
+            p.id === playerId ? { ...p, position: targetPos } : p
+          ),
+        };
+        syncAuthoritativeState(intermediate);
+        drawCard(playerId, targetPos, tile.type, rolledDouble);
+      } else if (tile.type === 'PROPERTY' || tile.type === 'RAILROAD' || tile.type === 'UTILITY') {
+        const ownerId = curState.propertyOwners[tile.id];
+        if (!ownerId) {
+          const next: GameState = {
+            ...curState,
+            players: curState.players.map((p) =>
+              p.id === playerId ? { ...p, position: targetPos } : p
+            ),
+            turnPhase: 'DECISION',
+          };
+          syncAuthoritativeState(next);
+          if (actualPlayer.isBot && isHostRef.current) {
+            setTimeout(() => {
+              const latestBot = stateRef.current.players.find((p) => p.id === playerId);
+              if (latestBot && latestBot.money >= tile.price + 120) {
+                executeBuyProperty();
+              } else {
+                executePassOrAuction();
+              }
+            }, 800);
+          }
+        } else if (ownerId !== playerId) {
+          const rent = calculateRent(tile, diceTotal, curState);
+          const owner = curState.players.find((p) => p.id === ownerId);
+          if (rent > 0 && owner) {
+            soundEngine.playViral('rent');
+            triggerPlayerBubble(playerId, `😅 ৳${rent} ভাড়া দিলাম রে!`, 'sfx');
+            addLog(`🏷️ ${actualPlayer.name} ${owner.name}-কে ভাড়া দিলেন ৳${rent}!`);
+            const next: GameState = {
+              ...curState,
+              players: curState.players.map((p) => {
+                if (p.id === playerId) return { ...p, position: targetPos, money: p.money - rent };
+                if (p.id === owner.id) return { ...p, money: p.money + rent };
+                return p;
+              }),
+              turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+            };
+            syncAuthoritativeState(next);
+            checkBotActionPhase(playerId);
+          } else {
+            addLog(`🏷️ ${tile.name}-এ এবার কোনো ভাড়া লাগলো না।`);
+            const next: GameState = {
+              ...curState,
+              players: curState.players.map((p) =>
+                p.id === playerId ? { ...p, position: targetPos } : p
+              ),
+              turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+            };
+            syncAuthoritativeState(next);
+            checkBotActionPhase(playerId);
+          }
+        } else {
+          addLog(`🏠 ${actualPlayer.name} নিজের এলাকাতেই ঘুরছেন।`);
+          const next: GameState = {
+            ...curState,
+            players: curState.players.map((p) =>
+              p.id === playerId ? { ...p, position: targetPos } : p
+            ),
+            turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+          };
+          syncAuthoritativeState(next);
+          checkBotActionPhase(playerId);
+        }
+      } else {
+        addLog(`🚶 ${actualPlayer.name} জেলের বাইরে দিয়েই ঘুরে এলেন।`);
+        const next: GameState = {
+          ...curState,
+          players: curState.players.map((p) =>
+            p.id === playerId ? { ...p, position: targetPos } : p
+          ),
+          turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+        };
+        syncAuthoritativeState(next);
+        checkBotActionPhase(playerId);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [addLog, syncAuthoritativeState, checkBotActionPhase]
+  );
+
+  // Card Handling
+  const drawCard = useCallback(
+    (playerId: string, currentPos: number, deckType: 'CHANCE' | 'CHEST', rolledDouble: boolean) => {
+      const curPlayer = stateRef.current.players.find((p) => p.id === playerId);
+      if (!curPlayer) return;
+
+      soundEngine.playCard();
+      const deck = deckType === 'CHANCE' ? CHANCE_CARDS : CHEST_CARDS;
+      const card = deck[Math.floor(Math.random() * deck.length)];
+      addLog(`🃏 ${curPlayer.name} (${deckType === 'CHANCE' ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা'}): ${card.text}`);
+
+      const applyCardEffects = () => {
+        const curState = stateRef.current;
+        const result = applyCardActionToState(curState, playerId, card, rolledDouble);
+        if (result.logMessage) addLog(result.logMessage);
+
+        if (result.moveSteps !== undefined && result.moveTarget !== undefined) {
+          setAnimLock(true);
+          canvasRef.current?.animatePawnHop(
+            playerId,
+            result.moveSteps,
+            () => handleStepPassedGo(playerId),
+            () => {
+              setAnimLock(false);
+              resolveLanding(playerId, result.moveTarget!, 0, rolledDouble);
+            }
+          );
+          return;
+        }
+
+        if (card.action === 'CASH' && (card.amount || 0) > 0) soundEngine.playCash();
+        else if (card.action === 'CASH' && (card.amount || 0) < 0) soundEngine.playViral('tax');
+        else if (card.action === 'JAIL') soundEngine.playViral('jail');
+        else if (card.action === 'JAIL_CARD' || card.action === 'COLLECT_ALL') soundEngine.playCash();
+
+        const resolvedState = resolveSideBotDebts(result.nextState, playerId);
+        syncAuthoritativeState(resolvedState);
+
+        if (resolvedState.players.filter((p) => !p.bankrupt).length <= 1) {
+          soundEngine.playViral('jackpot');
+          return;
+        }
+        checkBotActionPhase(playerId);
+      };
+
+      if (curPlayer.isBot) {
+        setTimeout(applyCardEffects, 750);
+      } else {
+        setActiveCard({ card, deck: deckType });
+        pendingCardRef.current = applyCardEffects;
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [addLog, syncAuthoritativeState, resolveLanding, resolveSideBotDebts, checkBotActionPhase, setAnimLock]
+  );
+
+  // Roll Dice Action
+  const executeRollDice = useCallback(() => {
+    const initial = stateRef.current;
+    if (initial.turnPhase !== 'ROLL' || isAnimatingRef.current) return;
+
+    const player = initial.players[initial.turnIndex];
+    if (!player || player.bankrupt) return;
+
+    const d1 = Math.floor(Math.random() * 6) + 1;
+    const d2 = Math.floor(Math.random() * 6) + 1;
+    const total = d1 + d2;
+    const isDouble = d1 === d2;
+
+    setAnimLock(true);
+    broadcastToPeers({ type: 'ANIM_ROLL', d1, d2 });
+
+    canvasRef.current?.rollDice(d1, d2, () => {
+      const curState = stateRef.current;
+      const latestPlayer = curState.players.find((p) => p.id === player.id);
+      if (!latestPlayer || latestPlayer.bankrupt) {
+        setAnimLock(false);
+        return;
+      }
+
+      addLog(`🎲 ${latestPlayer.name} ছক্কা চেলেছেন [${d1} + ${d2}] = ${total}${isDouble ? ' (ডাবল!)' : ''}`);
+      if (isDouble && !latestPlayer.inJail) soundEngine.playViral('doubles');
+
+      // Jail Check
+      if (latestPlayer.inJail) {
+        if (isDouble) {
+          addLog(`🔓 বাহ! ${latestPlayer.name} ডাবল চেলে জেল থেকে বের হয়ে এলেন!`);
+          const next: GameState = {
+            ...curState,
+            dice: [d1, d2],
+            players: curState.players.map((p) =>
+              p.id === latestPlayer.id ? { ...p, inJail: false, jailTurns: 0 } : p
+            ),
+          };
+          syncAuthoritativeState(next);
+          canvasRef.current?.animatePawnHop(
+            latestPlayer.id,
+            total,
+            () => handleStepPassedGo(latestPlayer.id),
+            () => {
+              setAnimLock(false);
+              const nextPos = (latestPlayer.position + total) % 40;
+              resolveLanding(latestPlayer.id, nextPos, total, false);
+            }
+          );
+        } else {
+          const jailTurns = latestPlayer.jailTurns + 1;
+          if (jailTurns >= 3) {
+            addLog(`💸 ৩ দান পার হয়ে গেছে, ${latestPlayer.name} ৳50 জামিন দিয়ে বের হলেন।`);
+            const next: GameState = {
+              ...curState,
+              dice: [d1, d2],
+              players: curState.players.map((p) =>
+                p.id === latestPlayer.id
+                  ? { ...p, inJail: false, jailTurns: 0, money: p.money - 50 }
+                  : p
+              ),
+            };
+            syncAuthoritativeState(next);
+            canvasRef.current?.animatePawnHop(
+              latestPlayer.id,
+              total,
+              () => handleStepPassedGo(latestPlayer.id),
+              () => {
+                setAnimLock(false);
+                const nextPos = (latestPlayer.position + total) % 40;
+                resolveLanding(latestPlayer.id, nextPos, total, false);
+              }
+            );
+          } else {
+            setAnimLock(false);
+            addLog(`🔒 ${latestPlayer.name} এখনো জেলেই আছেন (${jailTurns}/3 দান)।`);
+            const next: GameState = {
+              ...curState,
+              dice: [d1, d2],
+              players: curState.players.map((p) =>
+                p.id === latestPlayer.id ? { ...p, jailTurns } : p
+              ),
+              turnPhase: 'ACTION_DONE',
+            };
+            syncAuthoritativeState(next);
+            checkBotActionPhase(latestPlayer.id);
+          }
+        }
+        return;
+      }
+
+      // 3 Consecutive Doubles -> Go To Jail
+      let nextStreak = curState.doublesStreak;
+      if (isDouble) {
+        nextStreak++;
+        if (nextStreak >= 3) {
+          setAnimLock(false);
+          soundEngine.playViral('jail');
+          addLog(`🚨 পরপর ৩ বার ডাবল! ${latestPlayer.name} সোজা জেলে চলে গেলেন!`);
+          const next: GameState = {
+            ...curState,
+            dice: [d1, d2],
+            players: curState.players.map((p) =>
+              p.id === latestPlayer.id ? { ...p, position: 10, inJail: true, jailTurns: 0 } : p
+            ),
+            turnPhase: 'ACTION_DONE',
+            doublesStreak: 0,
+          };
+          syncAuthoritativeState(next);
+          checkBotActionPhase(latestPlayer.id);
+          return;
+        }
+      } else {
+        nextStreak = 0;
+      }
+
+      const nextState: GameState = {
+        ...curState,
+        dice: [d1, d2],
+        doublesStreak: nextStreak,
+      };
+      syncAuthoritativeState(nextState);
+
+      // Hop Pawn on Board
+      canvasRef.current?.animatePawnHop(
+        latestPlayer.id,
+        total,
+        () => handleStepPassedGo(latestPlayer.id),
+        () => {
+          setAnimLock(false);
+          const nextPos = (latestPlayer.position + total) % 40;
+          resolveLanding(latestPlayer.id, nextPos, total, isDouble);
+        }
+      );
+    });
+  }, [
+    addLog,
+    broadcastToPeers,
+    syncAuthoritativeState,
+    resolveLanding,
+    checkBotActionPhase,
+    setAnimLock,
+  ]);
+
+  const handleStepPassedGo = (playerId: string) => {
+    const curState = stateRef.current;
+    const p = curState.players.find((pl) => pl.id === playerId);
+    soundEngine.playCash();
+    addLog(`💵 ${p?.name || 'খেলোয়াড়'} যাত্রা শুরু পার হয়ে ৳200 বোনাস পেলেন!`);
+    syncAuthoritativeState({
+      ...curState,
+      players: curState.players.map((pl) =>
+        pl.id === playerId ? { ...pl, money: pl.money + 200 } : pl
+      ),
+    });
+  };
+
+  // Buy Property Action
+  const executeBuyProperty = useCallback(() => {
+    const curState = stateRef.current;
+    if (curState.turnPhase !== 'DECISION') return;
+
+    const player = curState.players[curState.turnIndex];
+    const tile = BOARD_TILES[player.position];
+
+    if (!tile.price || curState.propertyOwners[tile.id] || player.money < tile.price) return;
+
+    soundEngine.playViral('buy');
+    canvasRef.current?.triggerTileEffect(tile.id, 'buy');
+    triggerPlayerBubble(player.id, `🏛️ ${tile.short} নিয়ে নিলাম!`, 'sfx');
+    addLog(`🏛️ ${player.name} ৳${tile.price} দিয়ে ${tile.name} কিনে নিলেন!`);
+
+    const rolledDouble =
+      curState.dice[0] === curState.dice[1] && !player.inJail && curState.doublesStreak > 0;
+
+    const nextState: GameState = {
+      ...curState,
+      propertyOwners: { ...curState.propertyOwners, [tile.id]: player.id },
+      players: curState.players.map((p) =>
+        p.id === player.id ? { ...p, money: p.money - tile.price } : p
+      ),
+      turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+    };
+
+    syncAuthoritativeState(nextState);
+    checkBotActionPhase(player.id);
+  }, [addLog, syncAuthoritativeState, checkBotActionPhase]);
+
+  // Pass or Auction Action
+  const executePassOrAuction = useCallback(() => {
+    const curState = stateRef.current;
+    if (curState.turnPhase !== 'DECISION') return;
+
+    const player = curState.players[curState.turnIndex];
+    const tile = BOARD_TILES[player.position];
+    const rolledDouble =
+      curState.dice[0] === curState.dice[1] && !player.inJail && curState.doublesStreak > 0;
+
+    if (curState.rules.auctions && !curState.propertyOwners[tile.id]) {
+      startAuction(tile.id, rolledDouble);
+    } else {
+      addLog(`⏭️ ${player.name} ${tile.name} না কিনে পাস করলেন।`);
+      const nextState: GameState = {
+        ...curState,
+        turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+      };
+      syncAuthoritativeState(nextState);
+      checkBotActionPhase(player.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addLog, syncAuthoritativeState, checkBotActionPhase]);
+
+  // Start Live Timed Auction (at most 1 bot bids per second to keep 4P/6P auctions fair & clear)
+  const startAuction = useCallback((tileId: number, resumeDouble: boolean) => {
+    const curState = stateRef.current;
+    const tile = BOARD_TILES[tileId];
+    soundEngine.playGavel();
+    addLog(`🔨 ${tile.name}-এর লাইভ নিলাম শুরু হয়েছে!`);
+
+    const auctionData: LiveAuction = {
+      tileId,
+      bid: 10,
+      leaderId: null,
+      timeLeft: 10,
+      resumeDouble,
+    };
+
+    syncAuthoritativeState({ ...curState, auction: auctionData });
+
+    if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
+
+    auctionTimerRef.current = setInterval(() => {
+      const s = stateRef.current;
+      if (!s.auction) {
+        if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
+        return;
+      }
+
+      let currentBid = s.auction.bid;
+      let currentLeader = s.auction.leaderId;
+      let curTime = s.auction.timeLeft;
+
+      // Pick at most 1 eager bot per tick
+      const eligibleBots = s.players.filter(
+        (p) => p.isBot && !p.bankrupt && p.id !== currentLeader
+      );
+      const willingBids: { bot: Player; nextBid: number }[] = [];
+
+      eligibleBots.forEach((bot) => {
+        const res = evaluateBotBid(bot, tile, currentBid, s.propertyOwners);
+        if (res.willBid) willingBids.push({ bot, nextBid: res.nextBid });
+      });
+
+      if (willingBids.length > 0 && Math.random() < 0.7) {
+        const pick = willingBids[Math.floor(Math.random() * willingBids.length)];
+        currentBid = pick.nextBid;
+        currentLeader = pick.bot.id;
+        curTime = Math.max(curTime, 4);
+        soundEngine.playGavel();
+      }
+
+      curTime--;
+
+      if (curTime <= 0) {
+        if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
+        if (currentLeader) {
+          const winnerPlayer = s.players.find((p) => p.id === currentLeader);
+          if (winnerPlayer && winnerPlayer.money >= currentBid) {
+            soundEngine.playViral('buy');
+            canvasRef.current?.triggerTileEffect(tileId, 'buy');
+            addLog(`🔨 নিলামে জয়ী! ${winnerPlayer.name} ৳${currentBid} দিয়ে ${tile.name} কিনলেন!`);
+            const finalState: GameState = {
+              ...s,
+              auction: null,
+              propertyOwners: { ...s.propertyOwners, [tileId]: winnerPlayer.id },
+              players: s.players.map((p) =>
+                p.id === winnerPlayer.id ? { ...p, money: p.money - currentBid } : p
+              ),
+              turnPhase: resumeDouble ? 'ROLL' : 'ACTION_DONE',
+            };
+            syncAuthoritativeState(finalState);
+            const cur = finalState.players[finalState.turnIndex];
+            if (cur) checkBotActionPhase(cur.id);
+            return;
+          }
+        }
+        addLog(`🔨 কেউ দর না হাঁকায় ${tile.name} অবিক্রিত রয়ে গেল।`);
+        const finalState: GameState = {
+          ...s,
+          auction: null,
+          turnPhase: resumeDouble ? 'ROLL' : 'ACTION_DONE',
+        };
+        syncAuthoritativeState(finalState);
+        const cur = finalState.players[finalState.turnIndex];
+        if (cur) checkBotActionPhase(cur.id);
+      } else {
+        syncAuthoritativeState({
+          ...s,
+          auction: {
+            ...s.auction,
+            bid: currentBid,
+            leaderId: currentLeader,
+            timeLeft: curTime,
+          },
+        });
+      }
+    }, 1000);
+  }, [addLog, syncAuthoritativeState, checkBotActionPhase]);
+
+  // Place Bid in Auction (Supports both local and guest peers)
+  const handlePlaceBid = (increment: number, bidderId: string = localPlayerIdRef.current) => {
+    const curState = stateRef.current;
+    if (!curState.auction) return;
+    const bidder = curState.players.find((p) => p.id === bidderId);
+    if (!bidder || bidder.bankrupt) return;
+
+    const nextBid = curState.auction.bid + increment;
+    if (bidder.money < nextBid) {
+      if (bidderId === localPlayerIdRef.current) addLog('⚠️ নিলামের জন্য পর্যাপ্ত টাকা নেই!');
+      return;
+    }
+
+    if (!isHostRef.current) {
+      broadcastToPeers({
+        type: 'ACTION',
+        action: { type: 'BID', amount: increment, playerId: localPlayerIdRef.current },
+      });
+      return;
+    }
+
+    soundEngine.playGavel();
+    const updatedAuction: LiveAuction = {
+      ...curState.auction,
+      bid: nextBid,
+      leaderId: bidder.id,
+      timeLeft: Math.max(curState.auction.timeLeft, 5),
+    };
+    syncAuthoritativeState({ ...curState, auction: updatedAuction });
+  };
+
+  // Modify Property (Build, Sell House, Mortgage, Unmortgage)
+  const handleModifyProperty = (
+    tileId: number,
+    action: 'BUILD' | 'SELL_HOUSE' | 'MORTGAGE' | 'UNMORTGAGE',
+    playerId: string = localPlayerIdRef.current
+  ) => {
+    if (!isHostRef.current) {
+      broadcastToPeers({
+        type: 'ACTION',
+        action: { type: 'MODIFY_PROP', tileId, action, playerId },
+      });
+      return;
+    }
+
+    const curState = stateRef.current;
+    const player = curState.players.find((p) => p.id === playerId);
+    const tile = BOARD_TILES[tileId];
+    if (!player || curState.propertyOwners[tileId] !== player.id || !tile) return;
+
+    let nextState = curState;
+
+    if (action === 'BUILD') {
+      const h = curState.houses[tileId] || 0;
+      const cost = tile.houseCost || 100;
+      const hasSet = tile.group && playerOwnsFullSet(playerId, tile.group, curState.propertyOwners);
+      if (tile.type !== 'PROPERTY' || !hasSet || curState.mortgaged[tileId] || h >= 5 || player.money < cost) return;
+      soundEngine.playViral('build');
+      canvasRef.current?.triggerTileEffect(tileId, 'buy');
+      addLog(`🏗️ ${player.name} ${tile.short}-এ নতুন ${h + 1 === 5 ? 'হোটেল' : 'বাড়ি'} তুলেছেন!`);
+      nextState = {
+        ...curState,
+        houses: { ...curState.houses, [tileId]: h + 1 },
+        players: curState.players.map((p) =>
+          p.id === player.id ? { ...p, money: p.money - cost } : p
+        ),
+      };
+    } else if (action === 'SELL_HOUSE') {
+      const h = curState.houses[tileId] || 0;
+      const refund = (tile.houseCost || 100) / 2;
+      if (h <= 0) return;
+      soundEngine.playCash();
+      addLog(`💰 ${player.name} ${tile.short}-এর ১টি বাড়ি বেচে দিলেন।`);
+      nextState = {
+        ...curState,
+        houses: { ...curState.houses, [tileId]: h - 1 },
+        players: curState.players.map((p) =>
+          p.id === player.id ? { ...p, money: p.money + refund } : p
+        ),
+      };
+    } else if (action === 'MORTGAGE') {
+      if (curState.mortgaged[tileId] || (curState.houses[tileId] || 0) > 0) return;
+      const val = Math.floor(tile.price / 2);
+      soundEngine.playViral('mortgage');
+      addLog(`🏦 ${player.name} ${tile.short} বন্ধক রেখে ৳${val} নিলেন।`);
+      nextState = {
+        ...curState,
+        mortgaged: { ...curState.mortgaged, [tileId]: true },
+        players: curState.players.map((p) =>
+          p.id === player.id ? { ...p, money: p.money + val } : p
+        ),
+      };
+    } else if (action === 'UNMORTGAGE') {
+      const cost = Math.round(tile.price * 0.55);
+      if (!curState.mortgaged[tileId] || player.money < cost) return;
+      soundEngine.playCash();
+      addLog(`🏦 ${player.name} ${tile.short} বন্ধক ছাড়িয়ে নিলেন।`);
+      nextState = {
+        ...curState,
+        mortgaged: { ...curState.mortgaged, [tileId]: false },
+        players: curState.players.map((p) =>
+          p.id === player.id ? { ...p, money: p.money - cost } : p
+        ),
+      };
+    }
+
+    syncAuthoritativeState(nextState);
+  };
+
+  // Trade Execution
+  const executeTradeTransfer = useCallback((trade: TradeOffer) => {
+    const curState = stateRef.current;
+    const from = curState.players.find((p) => p.id === trade.fromId);
+    const to = curState.players.find((p) => p.id === trade.toId);
+    const tradedState = applyTradeToState(curState, trade);
+    if (!from || !to || !tradedState) return;
+
+    soundEngine.playCash();
+    addLog(`🤝 ${from.name} আর ${to.name}-এর মধ্যে চুক্তি পাকা হয়ে গেল!`);
+    syncAuthoritativeState(tradedState);
+  }, [addLog, syncAuthoritativeState]);
+
+  const handleSendTradeOffer = (trade: TradeOffer) => {
+    const curState = stateRef.current;
+    const target = curState.players.find((p) => p.id === trade.toId);
+    if (!target) return;
+
+    if (target.isBot) {
+      if (!isHostRef.current) {
+        broadcastToPeers({ type: 'ACTION', action: { type: 'TRADE_OFFER', trade } });
+        addLog(`🤝 ${target.name}-কে চুক্তির অফার পাঠানো হয়েছে!`);
+        return;
+      }
+      if (evaluateBotTrade(trade, curState)) {
+        soundEngine.playCash();
+        addLog(`🤝 ${target.name} আপনার অফারে রাজি হয়ে গেছে!`);
+        triggerPlayerBubble(target.id, '🤝 দারুণ ডিল, নিলাম!', 'chat');
+        executeTradeTransfer(trade);
+      } else {
+        addLog(`🤖 ${target.name} এই অফারে রাজি হলো না, একটু বাড়িয়ে দেখুন!`);
+        triggerPlayerBubble(target.id, '🤔 নাহ ভাই, পোষাবে না!', 'chat');
+      }
+    } else {
+      addLog(`🤝 ${target.name}-এর কাছে অফার পাঠানো হয়েছে!`);
+      triggerPlayerBubble(trade.fromId, `🤝 ${target.name}-কে অফার দিলাম!`, 'chat');
+      if (isHostRef.current) {
+        if (target.id === localPlayerIdRef.current) {
+          setIncomingTrade(trade);
+        } else {
+          broadcastToPeers({ type: 'TRADE_PROMPT', trade });
+        }
+      } else {
+        broadcastToPeers({ type: 'ACTION', action: { type: 'TRADE_OFFER', trade } });
+      }
+    }
+  };
+
+  // Jail Pay Bail & Use Card
+  const executeJailPay = useCallback((playerId: string) => {
+    const curState = stateRef.current;
+    const player = curState.players[curState.turnIndex];
+    if (!player || player.id !== playerId || !player.inJail || player.money < 50) return;
+
+    soundEngine.playCash();
+    addLog(`🔓 ${player.name} ৳50 জামিন দিয়ে জেল থেকে বের হলেন!`);
+    syncAuthoritativeState({
+      ...curState,
+      players: curState.players.map((p) =>
+        p.id === player.id
+          ? { ...p, inJail: false, jailTurns: 0, money: p.money - 50 }
+          : p
+      ),
+    });
+  }, [addLog, syncAuthoritativeState]);
+
+  const executeJailUseCard = useCallback((playerId: string) => {
+    const curState = stateRef.current;
+    const player = curState.players[curState.turnIndex];
+    if (!player || player.id !== playerId || !player.inJail || player.jailCards <= 0) return;
+
+    soundEngine.playCash();
+    addLog(`🎫 ${player.name} জেল মুক্তির কার্ড দেখিয়ে বেরিয়ে এলেন!`);
+    syncAuthoritativeState({
+      ...curState,
+      players: curState.players.map((p) =>
+        p.id === player.id
+          ? { ...p, inJail: false, jailTurns: 0, jailCards: p.jailCards - 1 }
+          : p
+      ),
+    });
+  }, [addLog, syncAuthoritativeState]);
+
+  const handleJailPay = () => {
+    if (isHostRef.current) executeJailPay(localPlayerIdRef.current);
+    else broadcastToPeers({ type: 'ACTION', action: { type: 'JAIL_PAY', playerId: localPlayerIdRef.current } });
+  };
+
+  const handleJailUseCard = () => {
+    if (isHostRef.current) executeJailUseCard(localPlayerIdRef.current);
+    else broadcastToPeers({ type: 'ACTION', action: { type: 'JAIL_CARD', playerId: localPlayerIdRef.current } });
+  };
+
+  // Client Action Router (Called by Host)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const handleClientAction = (action: any) => {
+    const curState = stateRef.current;
+    const curPlayer = curState.players[curState.turnIndex];
+    if (!curPlayer) return;
+
+    if (action.type === 'ROLL' && curPlayer.id === action.playerId) {
+      executeRollDice();
+    } else if (action.type === 'BUY' && curPlayer.id === action.playerId) {
+      executeBuyProperty();
+    } else if (action.type === 'PASS' && curPlayer.id === action.playerId) {
+      executePassOrAuction();
+    } else if (action.type === 'END_TURN' && curPlayer.id === action.playerId) {
+      executeEndTurn();
+    } else if (action.type === 'JAIL_PAY' && curPlayer.id === action.playerId) {
+      executeJailPay(action.playerId);
+    } else if (action.type === 'JAIL_CARD' && curPlayer.id === action.playerId) {
+      executeJailUseCard(action.playerId);
+    } else if (action.type === 'BANKRUPT') {
+      executeBankruptcy(action.playerId);
+    } else if (action.type === 'MODIFY_PROP') {
+      handleModifyProperty(action.tileId, action.action, action.playerId);
+    } else if (action.type === 'BID') {
+      handlePlaceBid(action.amount, action.playerId);
+    } else if (action.type === 'UPDATE_PROFILE') {
+      syncAuthoritativeState({
+        ...curState,
+        players: curState.players.map((p) =>
+          p.id === action.id
+            ? { ...p, name: action.name || 'বন্ধু খেলোয়াড়', token: action.token || p.token }
+            : p
+        ),
+      });
+    } else if (action.type === 'TRADE_OFFER') {
+      const target = curState.players.find((p) => p.id === action.trade.toId);
+      if (target && target.id === localPlayerIdRef.current) {
+        setIncomingTrade(action.trade);
+      } else if (target && target.isBot) {
+        handleSendTradeOffer(action.trade);
+      } else if (target) {
+        broadcastToPeers({ type: 'TRADE_PROMPT', trade: action.trade });
+      }
+    } else if (action.type === 'TRADE_ACCEPT') {
+      executeTradeTransfer(action.trade);
+    } else if (action.type === 'TRADE_DECLINE') {
+      if (action.toId === localPlayerIdRef.current) {
+        addLog(`❌ ${action.fromName || 'খেলোয়াড়'} আপনার চুক্তিতে রাজি হননি।`);
+        if (action.fromId) triggerPlayerBubble(action.fromId, '❌ এখন না ভাই', 'chat');
+      } else {
+        broadcastToPeers({
+          type: 'TRADE_DECLINE',
+          toId: action.toId,
+          fromId: action.fromId,
+          fromName: action.fromName,
+        });
+      }
+    }
+  };
+
+  // Handle incoming PeerJS messages
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const handlePeerData = useCallback((msg: any, conn?: any) => {
+    if (msg.type === 'JOIN' && isHostRef.current) {
+      const curState = stateRef.current;
+      if (curState.players.length < 6 && !curState.players.some((p) => p.id === msg.id)) {
+        const usedColors = new Set(curState.players.map((p) => p.color));
+        const usedTokens = new Set(curState.players.map((p) => p.token));
+        const nextColor =
+          PLAYER_PALETTE.find((c) => !usedColors.has(c)) ||
+          PLAYER_PALETTE[curState.players.length % PLAYER_PALETTE.length];
+        const nextToken =
+          TOKEN_LIST.find((t) => !usedTokens.has(t.id))?.id ||
+          (TOKEN_LIST[curState.players.length % TOKEN_LIST.length].id as PlayerTokenType);
+
+        const newPlayer: Player = {
+          id: msg.id,
+          name: msg.name,
+          color: nextColor,
+          token: msg.token || nextToken,
+          money: curState.rules.startingCash,
+          position: 0,
+          isBot: false,
+          inJail: false,
+          jailTurns: 0,
+          jailCards: 0,
+          bankrupt: false,
+        };
+        const next = { ...curState, players: [...curState.players, newPlayer] };
+        syncAuthoritativeState(next);
+        addLog(`👋 ${msg.name} আড্ডায় যোগ দিয়েছেন!`);
+      }
+    } else if (msg.type === 'STATE_SYNC' && !isHostRef.current) {
+      stateRef.current = msg.state;
+      setState(msg.state);
+    } else if (msg.type === 'ANIM_ROLL' && !isHostRef.current) {
+      canvasRef.current?.rollDice(msg.d1, msg.d2);
+    } else if (msg.type === 'TRADE_PROMPT' && !isHostRef.current) {
+      if (msg.trade?.toId === localPlayerIdRef.current) {
+        setIncomingTrade(msg.trade);
+      }
+    } else if (msg.type === 'TRADE_DECLINE' && !isHostRef.current) {
+      if (msg.toId === localPlayerIdRef.current) {
+        addLog(`❌ ${msg.fromName || 'খেলোয়াড়'} আপনার চুক্তিতে রাজি হননি।`);
+        if (msg.fromId) triggerPlayerBubble(msg.fromId, '❌ এখন না ভাই', 'chat');
+      }
+    } else if (msg.type === 'MEME_SFX') {
+      soundEngine.playViral(msg.key);
+      if (msg.senderId) {
+        triggerPlayerBubble(msg.senderId, MEME_BUBBLE_LABELS[msg.key] || '🎵 সাউন্ড!', 'sfx');
+      }
+      if (isHostRef.current) {
+        guestConnsRef.current.forEach((c) => {
+          if (c !== conn && c.open) c.send(msg);
+        });
+      }
+    } else if (msg.type === 'CHAT') {
+      pushChatMessage(msg.senderId || '', msg.sender || 'খেলোয়াড়', msg.text);
+      if (isHostRef.current) {
+        guestConnsRef.current.forEach((c) => {
+          if (c !== conn && c.open) c.send(msg);
+        });
+      }
+    } else if (msg.type === 'ACTION' && isHostRef.current) {
+      handleClientAction(msg.action);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addLog, pushChatMessage, syncAuthoritativeState, triggerPlayerBubble]);
+
+  const handlePeerDataRef = useRef(handlePeerData);
+  handlePeerDataRef.current = handlePeerData;
+
+  // Initialize PeerJS once on mount
+  useEffect(() => {
+    let unmounted = false;
+    const urlParams = new URLSearchParams(window.location.search);
+    const joinCode = urlParams.get('room');
+
+    let code = '';
+    let host = true;
+    let myId = '';
+
+    if (joinCode) {
+      code = joinCode.toUpperCase();
+      let wasHostInThisTab = false;
+      try {
+        wasHostInThisTab = sessionStorage.getItem(`bn_mono_host_${code}`) === '1';
+      } catch {}
+      host = wasHostInThisTab;
+      myId = host ? 'local-host' : 'guest-' + Math.random().toString(36).substring(2, 7);
+    } else {
+      host = true;
+      code = Math.random().toString(36).substring(2, 7).toUpperCase();
+      myId = 'local-host';
+      try {
+        sessionStorage.setItem(`bn_mono_host_${code}`, '1');
+        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+          const newUrl = new URL(window.location.href);
+          newUrl.searchParams.set('room', code);
+          window.history.replaceState({}, '', newUrl.toString());
+        }
+      } catch {}
+    }
+
+    setIsHost(host);
+    setRoomCode(code);
+    setLocalPlayerId(myId);
+
+    import('peerjs').then(({ default: Peer }) => {
+      if (unmounted) return;
+      try {
+        const peerId = host ? `BN-MONO-${code}` : `BN-MONO-${code}-${myId}`;
+        const peer = new Peer(peerId);
+        peerRef.current = peer;
+
+        peer.on('open', () => {
+          if (!host) {
+            const hostConn = peer.connect(`BN-MONO-${code}`);
+            hostConnRef.current = hostConn;
+            hostConn.on('open', () => {
+              const myName = 'বন্ধু খেলোয়াড়';
+              hostConn.send({ type: 'JOIN', id: myId, name: myName, token: 'car' });
+              addLog('🔗 রুমে সফলভাবে যুক্ত হয়েছেন!');
+            });
+            hostConn.on('data', (d) => handlePeerDataRef.current(d, hostConn));
+          }
+        });
+
+        peer.on('connection', (conn) => {
+          guestConnsRef.current.push(conn);
+          conn.on('data', (d) => handlePeerDataRef.current(d, conn));
+          conn.on('close', () => {
+            guestConnsRef.current = guestConnsRef.current.filter((c) => c !== conn);
+          });
+        });
+
+        peer.on('error', () => {});
+      } catch {}
+    });
+
+    return () => {
+      unmounted = true;
+      if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
+      if (memeTimerRef.current) clearTimeout(memeTimerRef.current);
+      try {
+        peerRef.current?.destroy();
+      } catch {}
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Lobby Handlers
+  const handleUpdateProfile = (name: string, token: PlayerTokenType) => {
+    const next = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === localPlayerId ? { ...p, name: name || 'কোটিপতি বস', token } : p
+      ),
+    };
+    if (isHost) {
+      syncAuthoritativeState(next);
+    } else {
+      setState(next);
+      broadcastToPeers({
+        type: 'ACTION',
+        action: { type: 'UPDATE_PROFILE', id: localPlayerId, name, token },
+      });
+    }
+  };
+
+  const handleAddBot = () => {
+    if (!isHost || state.players.length >= 6) return;
+    const usedNames = new Set(state.players.map((p) => p.name));
+    const usedColors = new Set(state.players.map((p) => p.color));
+    const usedTokens = new Set(state.players.map((p) => p.token));
+
+    const botName =
+      BOT_NAMES.find((n) => !usedNames.has(n)) || `বট-${state.players.length + 1}`;
+    const botColor =
+      PLAYER_PALETTE.find((c) => !usedColors.has(c)) ||
+      PLAYER_PALETTE[state.players.length % PLAYER_PALETTE.length];
+    const botToken =
+      TOKEN_LIST.find((t) => !usedTokens.has(t.id))?.id ||
+      (TOKEN_LIST[state.players.length % TOKEN_LIST.length].id as PlayerTokenType);
+
+    const newBot: Player = {
+      id: 'bot-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      name: botName,
+      color: botColor,
+      token: botToken,
+      money: state.rules.startingCash,
+      position: 0,
+      isBot: true,
+      inJail: false,
+      jailTurns: 0,
+      jailCards: 0,
+      bankrupt: false,
+    };
+    syncAuthoritativeState({ ...state, players: [...state.players, newBot] });
+  };
+
+  const handleRemovePlayer = (playerId: string) => {
+    if (!isHost || state.players.length <= 1 || playerId === localPlayerId) return;
+    const filtered = state.players.filter((p) => p.id !== playerId);
+    if (filtered.length === state.players.length) return;
+    syncAuthoritativeState({
+      ...state,
+      players: filtered,
+      turnIndex: Math.min(state.turnIndex, filtered.length - 1),
+    });
+  };
+
+  const handleUpdateRules = (updatedRules: Partial<HouseRules>) => {
+    if (!isHost) return;
+    syncAuthoritativeState({
+      ...state,
+      rules: { ...state.rules, ...updatedRules },
+      players: state.players.map((p) => ({
+        ...p,
+        money: updatedRules.startingCash || p.money,
+      })),
+    });
+  };
+
+  const handleStartGame = () => {
+    if (!isHost || state.players.length < 2) return;
+    const next: GameState = {
+      ...state,
+      started: true,
+      players: state.players.map((p) => ({
+        ...p,
+        money: state.rules.startingCash,
+      })),
+    };
+    syncAuthoritativeState(next);
+    soundEngine.playViral('start');
+    addLog('🎲 খেলা শুরু! বোর্ডের যেকোনো ঘরে ক্লিক করে জমির দলিল দেখতে পারবেন।');
+  };
+
+  const copyRoomInviteLink = () => {
+    let link = `Room Code: ${roomCode}`;
+    try {
+      if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+        const u = new URL(window.location.href);
+        u.searchParams.set('room', roomCode);
+        link = u.toString();
+      }
+    } catch {}
+
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(link).then(() => {
+        setInviteCopied(true);
+        setTimeout(() => setInviteCopied(false), 2000);
+        addLog('🔗 রুম আমন্ত্রণ লিংক ক্লিপবোর্ডে কপি হয়েছে!');
+      }).catch(() => {
+        addLog(`🔗 রুম কোড: ${roomCode}`);
+      });
+    } else {
+      addLog(`🔗 রুম কোড: ${roomCode}`);
+    }
+  };
+
+  const sendChatText = (rawText: string) => {
+    const text = rawText.trim();
+    if (!text) return;
+    const me = stateRef.current.players.find((p) => p.id === localPlayerIdRef.current);
+    const sender = me ? me.name : 'খেলোয়াড়';
+    pushChatMessage(localPlayerIdRef.current, sender, text);
+    broadcastToPeers({ type: 'CHAT', senderId: localPlayerIdRef.current, sender, text });
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    sendChatText(chatInput);
+    setChatInput('');
+  };
+
+  const handleRestartGame = () => {
+    if (!isHostRef.current) {
+      window.location.href = window.location.pathname;
+      return;
+    }
+    if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
+    setActiveCard(null);
+    setIncomingTrade(null);
+    setIsPropsModalOpen(false);
+    setIsTradeModalOpen(false);
+    setInspectedTileId(null);
+    setAnimLock(false);
+
+    const cur = stateRef.current;
+    const resetState: GameState = {
+      ...cur,
+      started: false,
+      turnNumber: 1,
+      turnIndex: 0,
+      turnPhase: 'ROLL',
+      dice: [1, 1],
+      doublesStreak: 0,
+      freeParkingPot: 0,
+      propertyOwners: {},
+      houses: {},
+      mortgaged: {},
+      auction: null,
+      pendingTrade: null,
+      players: cur.players.map((p) => ({
+        ...p,
+        money: cur.rules.startingCash,
+        position: 0,
+        inJail: false,
+        jailTurns: 0,
+        jailCards: 0,
+        bankrupt: false,
+      })),
+    };
+    syncAuthoritativeState(resetState);
+    addLog('🔄 নতুন ম্যাচ শুরু করার জন্য লবিতে ফিরে আসা হয়েছে!');
+  };
+
+  // Turn Actions Triggered by Local Player
+  const onRollClicked = () => {
+    if (isAnimatingRef.current) return;
+    if (isHost) executeRollDice();
+    else broadcastToPeers({ type: 'ACTION', action: { type: 'ROLL', playerId: localPlayerId } });
+  };
+
+  const onBuyClicked = () => {
+    if (isHost) executeBuyProperty();
+    else broadcastToPeers({ type: 'ACTION', action: { type: 'BUY', playerId: localPlayerId } });
+  };
+
+  const onPassClicked = () => {
+    if (isHost) executePassOrAuction();
+    else broadcastToPeers({ type: 'ACTION', action: { type: 'PASS', playerId: localPlayerId } });
+  };
+
+  const onEndTurnClicked = () => {
+    if (isHost) executeEndTurn();
+    else broadcastToPeers({ type: 'ACTION', action: { type: 'END_TURN', playerId: localPlayerId } });
+  };
+
+  const onBankruptClicked = () => {
+    if (isHost) executeBankruptcy(localPlayerId);
+    else broadcastToPeers({ type: 'ACTION', action: { type: 'BANKRUPT', playerId: localPlayerId } });
+  };
+
+  const setAndApplyCameraPreset = (preset: CameraPresetType) => {
+    setCameraPreset(preset);
+    canvasRef.current?.setCameraPreset(preset);
+  };
+
+  const curPlayer = state.players[state.turnIndex];
+  const localPlayer = state.players.find((p) => p.id === localPlayerId);
+  const myPropCount = Object.values(state.propertyOwners).filter(
+    (oid) => oid === localPlayerId
+  ).length;
+  const isMyTurn = curPlayer && curPlayer.id === localPlayerId && !curPlayer.isBot;
+  const curTile = curPlayer ? BOARD_TILES[curPlayer.position] : null;
+  const alivePlayers = state.players.filter((p) => !p.bankrupt);
+  const winnerPlayer = state.started && alivePlayers.length === 1 ? alivePlayers[0] : null;
+  const activeSpeakers = state.players.filter((p) => Boolean(playerBubbles[p.id]));
+
+  const renderCameraMenu = (align: 'left' | 'right') => (
+    <div ref={cameraMenuRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setIsCameraMenuOpen((v) => !v);
+          setIsOptionsMenuOpen(false);
+        }}
+        title="ক্যামেরা ভিউ পরিবর্তন করুন"
+        className={`retro-btn px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-black flex items-center gap-1 whitespace-nowrap ${
+          isCameraMenuOpen
+            ? 'bg-[#facc15] text-[#051c0c]'
+            : 'bg-[#1e3a28] hover:bg-[#2a543a] text-emerald-100'
+        }`}
+      >
+        <span>
+          {cameraPreset === 'top' ? '🛰️' : cameraPreset === 'follow' ? '🎯' : '🎥'}
+        </span>
+        <span className={align === 'left' ? 'inline' : 'hidden sm:inline'}>
+          {cameraPreset === 'top'
+            ? 'উপর'
+            : cameraPreset === 'follow'
+            ? 'ফলো'
+            : 'ক্লাসিক'}
+        </span>
+        <span className="text-[9px]">▾</span>
+      </button>
+
+      {isCameraMenuOpen && (
+        <div
+          className={`absolute top-full mt-1.5 z-40 w-40 retro-panel-dark p-1.5 flex flex-col gap-1 shadow-[4px_4px_0_#000] animate-pop ${
+            align === 'left' ? 'left-0' : 'right-0'
+          }`}
+        >
+          <div className="text-[10px] font-black text-[#fde047] px-1 border-b border-[#2b6b3e]/50 pb-0.5">
+            📷 ক্যামেরা ভিউ
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAndApplyCameraPreset('classic');
+              setIsCameraMenuOpen(false);
+            }}
+            className={`retro-btn px-2 py-1 text-left text-[11px] font-bold ${
+              cameraPreset === 'classic'
+                ? 'bg-[#16a34a] text-white'
+                : 'bg-[#173a22] hover:bg-[#235232] text-emerald-100'
+            }`}
+          >
+            🎥 ক্লাসিক বোর্ড
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAndApplyCameraPreset('top');
+              setIsCameraMenuOpen(false);
+            }}
+            className={`retro-btn px-2 py-1 text-left text-[11px] font-bold ${
+              cameraPreset === 'top'
+                ? 'bg-[#16a34a] text-white'
+                : 'bg-[#173a22] hover:bg-[#235232] text-emerald-100'
+            }`}
+          >
+            🛰️ উপর থেকে
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAndApplyCameraPreset(cameraPreset === 'follow' ? 'classic' : 'follow');
+              setIsCameraMenuOpen(false);
+            }}
+            className={`retro-btn px-2 py-1 text-left text-[11px] font-bold ${
+              cameraPreset === 'follow'
+                ? 'bg-[#d97706] text-[#fde047]'
+                : 'bg-[#173a22] hover:bg-[#235232] text-emerald-100'
+            }`}
+          >
+            🎯 গুটি ফলো {cameraPreset === 'follow' ? '(ON)' : ''}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderOptionsMenu = (align: 'left' | 'right') => (
+    <div ref={optionsMenuRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setIsOptionsMenuOpen((v) => !v);
+          setIsCameraMenuOpen(false);
+        }}
+        title="রুম, শব্দ ও খেলার অপশন"
+        className={`retro-btn px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-black flex items-center gap-1 whitespace-nowrap ${
+          isOptionsMenuOpen
+            ? 'bg-[#facc15] text-[#051c0c]'
+            : 'bg-[#1e3a28] hover:bg-[#2a543a] text-[#fde047]'
+        }`}
+      >
+        <span>⚙️</span>
+        <span className={align === 'left' ? 'inline' : 'hidden sm:inline'}>অপশন</span>
+      </button>
+
+      {isOptionsMenuOpen && (
+        <div
+          className={`absolute top-full mt-1.5 z-40 w-60 sm:w-64 max-w-[90vw] retro-panel-dark p-2.5 flex flex-col gap-2 shadow-[5px_5px_0_#000] animate-pop text-xs ${
+            align === 'left' ? 'left-0' : 'right-0'
+          }`}
+        >
+          <div className="flex items-center justify-between border-b border-[#2b6b3e]/60 pb-1.5">
+            <span className="font-black text-[#fde047]">⚙️ খেলার অপশন</span>
+            <span className="retro-lcd px-1.5 py-0.5 text-[10px] font-mono font-bold">
+              রুম: {roomCode}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              copyRoomInviteLink();
+              setIsOptionsMenuOpen(false);
+            }}
+            className="retro-btn bg-[#facc15] hover:bg-[#fde047] text-[#051c0c] font-black px-2.5 py-1.5 text-xs text-left flex items-center justify-between"
+          >
+            <span>🔗 বন্ধুদের আমন্ত্রণ লিংক কপি</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const n = !soundEnabled;
+              setSoundEnabled(n);
+              soundEngine.setEnabled(n);
+            }}
+            className="retro-btn bg-[#173a22] hover:bg-[#235232] text-emerald-100 font-bold px-2.5 py-1.5 text-xs text-left flex items-center justify-between"
+          >
+            <span>{soundEnabled ? '🔊 সাউন্ড চালু আছে' : '🔇 সাউন্ড বন্ধ আছে'}</span>
+            <span className="text-[10px] text-[#fde047]">বদলান</span>
+          </button>
+
+          <div className="retro-inset p-2 space-y-1 text-[10px] text-emerald-100">
+            <div className="font-black text-[#fde047]">📜 চালু থাকা নিয়ম:</div>
+            <div className="flex flex-wrap gap-1">
+              <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
+                শুরু ৳{state.rules.startingCash}
+              </span>
+              {state.rules.doubleRent && (
+                <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
+                  ডাবল ভাড়া
+                </span>
+              )}
+              {state.rules.freeParking && (
+                <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
+                  বিশ্রামাগার পট
+                </span>
+              )}
+              {state.rules.auctions && (
+                <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
+                  লাইভ নিলাম
+                </span>
+              )}
+            </div>
+            <div className="text-emerald-300/85 pt-0.5">
+              💡 বোর্ডের যেকোনো ঘরে ক্লিক করলে জমির দলিল দেখা যাবে।
+            </div>
+          </div>
+
+          {isHost && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOptionsMenuOpen(false);
+                handleRestartGame();
+              }}
+              className="retro-btn bg-[#991b1b] hover:bg-[#b91c1c] text-white font-black px-2.5 py-1.5 text-xs"
+            >
+              🔄 লবিতে ফিরুন / নতুন খেলা
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderTurnActions = (stacked: boolean) => {
+    if (!isMyTurn) {
+      return (
+        <div
+          className={`retro-inset px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 truncate text-center ${
+            stacked ? 'w-full' : 'max-w-[165px]'
+          }`}
+        >
+          ⏳ {curPlayer?.name}...
+        </div>
+      );
+    }
+
+    const wCls = stacked ? 'w-full' : '';
+
+    return (
+      <>
+        {state.turnPhase === 'ROLL' && (
+          <button
+            onClick={onRollClicked}
+            disabled={isAnimating}
+            className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${wCls}`}
+          >
+            🎲 ছক্কা চালুন
+          </button>
+        )}
+
+        {state.turnPhase === 'ROLL' && !isAnimating && curPlayer?.inJail && (
+          <div className={stacked ? 'grid grid-cols-2 gap-1 w-full' : 'flex items-center gap-1'}>
+            {curPlayer.money >= 50 && (
+              <button
+                onClick={handleJailPay}
+                className="retro-btn bg-[#d97706] hover:bg-[#f59e0b] text-white font-black px-2 py-1.5 text-[11px]"
+              >
+                🔓 জামিন (৳50)
+              </button>
+            )}
+            {curPlayer.jailCards > 0 && (
+              <button
+                onClick={handleJailUseCard}
+                className="retro-btn bg-[#4338ca] hover:bg-[#4f46e5] text-white font-black px-2 py-1.5 text-[11px]"
+              >
+                🎫 জেল কার্ড
+              </button>
+            )}
+          </div>
+        )}
+
+        {state.turnPhase === 'DECISION' && curTile && (
+          <div className={stacked ? 'flex flex-col gap-1 w-full' : 'flex items-center gap-1'}>
+            {curPlayer.money >= curTile.price && (
+              <button
+                onClick={onBuyClicked}
+                className={`retro-btn bg-[#15803d] hover:bg-[#16a34a] text-white font-black px-2.5 py-1.5 text-xs ${wCls}`}
+              >
+                কিনুন: {curTile.short} (৳{curTile.price})
+              </button>
+            )}
+            <button
+              onClick={onPassClicked}
+              className={`retro-btn bg-[#facc15] hover:bg-[#fde047] text-[#041208] font-black px-2.5 py-1.5 text-xs ${wCls}`}
+            >
+              {state.rules.auctions ? '🔨 নিলাম' : '⏭️ পাস'}
+            </button>
+          </div>
+        )}
+
+        {state.turnPhase === 'ACTION_DONE' && (
+          <>
+            {curPlayer.money < 0 ? (
+              <button
+                onClick={onBankruptClicked}
+                className={`retro-btn bg-[#991b1b] hover:bg-[#b91c1c] text-[#fde047] font-black px-3 py-1.5 text-xs ${wCls}`}
+              >
+                🏳️ দেউলিয়া ঘোষণা
+              </button>
+            ) : (
+              <button
+                onClick={onEndTurnClicked}
+                className={`retro-btn bg-[#16a34a] hover:bg-[#22c55e] text-white font-black px-3 sm:px-4 py-1.5 text-xs ${wCls}`}
+              >
+                পালা শেষ ⏭️
+              </button>
+            )}
+          </>
+        )}
+      </>
+    );
+  };
+
+  const renderChatDrawer = (sidebarMode: boolean) => {
+    if (!isChatOpen) return null;
+    return (
+      <div
+        className={`${
+          sidebarMode
+            ? 'fixed bottom-2 left-2 w-72 lg:w-80 h-72 z-40'
+            : 'self-start w-full sm:w-96 max-h-[42dvh] sm:h-64 z-30'
+        } retro-panel-dark pointer-events-auto flex flex-col animate-pop shadow-[5px_5px_0_#000]`}
+      >
+        <div className="retro-titlebar px-2.5 py-1 flex items-center justify-between gap-2 flex-shrink-0">
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] font-black text-[#fde047]">💬 আড্ডা ও খবর</span>
+            <span className="retro-lcd text-[10px] font-mono px-1.5 font-bold">
+              পালা {state.turnNumber}
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setChatTab('all')}
+              className={`retro-btn px-1.5 py-0.5 text-[10px] font-black ${
+                chatTab === 'all'
+                  ? 'bg-[#facc15] text-[#051c0c]'
+                  : 'bg-[#1e3a28] text-emerald-100'
+              }`}
+            >
+              সব
+            </button>
+            <button
+              type="button"
+              onClick={() => setChatTab('chat')}
+              className={`retro-btn px-1.5 py-0.5 text-[10px] font-black ${
+                chatTab === 'chat'
+                  ? 'bg-[#facc15] text-[#051c0c]'
+                  : 'bg-[#1e3a28] text-emerald-100'
+              }`}
+            >
+              মেসেজ ({chatMessages.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsChatOpen(false)}
+              className="retro-btn bg-[#b91c1c] hover:bg-[#dc2626] text-white px-1.5 py-0.5 text-[10px] font-black"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div className="retro-inset flex-1 overflow-y-auto space-y-1.5 text-xs text-[#dcfce7] p-2 font-bengali">
+          {chatTab === 'chat' ? (
+            chatMessages.length === 0 ? (
+              <div className="text-center text-emerald-300/70 py-6 text-[11px]">
+                এখনো কোনো মেসেজ নেই। নিচে লিখুন অথবা খেলোয়াড়ের আইকনে ক্লিক করে চ্যাট করুন!
+              </div>
+            ) : (
+              chatMessages.map((m) => {
+                const tok = TOKEN_LIST.find((t) => t.id === m.senderToken);
+                return (
+                  <div
+                    key={m.id}
+                    className="flex items-start gap-2 bg-[#0d2b17] border border-[#14532d] p-1.5"
+                  >
+                    <span
+                      className="w-6 h-6 flex items-center justify-center border border-black text-sm flex-shrink-0"
+                      style={{ backgroundColor: m.senderColor }}
+                    >
+                      {tok?.icon || '👤'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-[#fde047] text-[11px] truncate">
+                          {m.senderName}
+                        </span>
+                        <span className="text-[9px] font-mono text-emerald-300/70 flex-shrink-0">
+                          {m.time}
+                        </span>
+                      </div>
+                      <div className="text-xs text-white break-words">{m.text}</div>
+                    </div>
+                  </div>
+                );
+              })
+            )
+          ) : (
+            logs.map((log, i) => (
+              <div key={i} className="leading-snug border-b border-[#14532d]/50 pb-1">
+                {log}
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="px-1.5 pt-1 bg-[#0b2313] flex gap-1 overflow-x-auto no-scrollbar border-t border-black/60">
+          {[
+            '💃 জমে ক্ষীর!',
+            '🤣 গরিব মারার ফন্দি!',
+            '😈 চিন তাপাক ডাম ডাম!',
+            '🤝 চুক্তি করবা নাকি?',
+            '😎 আলাদা লেভেলের চাল!',
+          ].map(
+            (q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => sendChatText(q)}
+                className="retro-btn bg-[#1e3a28] hover:bg-[#2a543a] text-[#fde047] text-[10px] font-bold px-2 py-0.5 whitespace-nowrap flex-shrink-0"
+              >
+                {q}
+              </button>
+            )
+          )}
+        </div>
+
+        <form
+          onSubmit={handleSendChat}
+          className="p-1.5 bg-[#0d2b17] flex gap-1 border-t border-black"
+        >
+          <input
+            ref={chatInputRef}
+            type="text"
+            value={chatInput}
+            maxLength={80}
+            onChange={(e) => setChatInput(e.target.value)}
+            placeholder="মেসেজ লিখুন..."
+            className="flex-1 retro-inset-light px-2 py-1 text-xs font-semibold focus:outline-none font-bengali min-w-0"
+          />
+          <button
+            type="submit"
+            className="retro-btn bg-[#16a34a] hover:bg-[#22c55e] text-white font-black text-xs px-2.5 py-1 flex-shrink-0"
+          >
+            পাঠান
+          </button>
+        </form>
+      </div>
+    );
+  };
+
+  const maxNetWorth = Math.max(
+    state.rules.startingCash,
+    1000,
+    ...state.players.map((pl) => {
+      const propSum = Object.entries(state.propertyOwners)
+        .filter(([, oid]) => oid === pl.id)
+        .reduce((sum, [tid]) => sum + (BOARD_TILES[Number(tid)]?.price || 0), 0);
+      return Math.max(0, pl.money + propSum);
+    })
+  );
+
+  const curTileOwner =
+    curTile && state.propertyOwners[curTile.id]
+      ? state.players.find((pl) => pl.id === state.propertyOwners[curTile.id])
+      : null;
+
+  const renderPlayerCard = (p: Player, idx: number, sidebarCard: boolean) => {
+    const isTurn = idx === state.turnIndex;
+    const isMe = p.id === localPlayerId;
+    const ownedTileIds = Object.entries(state.propertyOwners)
+      .filter(([, oid]) => oid === p.id)
+      .map(([tid]) => Number(tid));
+    const propCount = ownedTileIds.length;
+    const netWorth =
+      p.money +
+      ownedTileIds.reduce((sum, tid) => sum + (BOARD_TILES[tid]?.price || 0), 0);
+    const wealthPct = Math.max(
+      8,
+      Math.min(100, Math.round((Math.max(0, netWorth) / maxNetWorth) * 100))
+    );
+    const posTile = BOARD_TILES[p.position];
+    const tokenObj = TOKEN_LIST.find((t) => t.id === p.token);
+    const deltaInfo = cashDeltas[p.id];
+    const bubbleInfo = playerBubbles[p.id];
+    const hasIncomingFromThis = incomingTrade?.fromId === p.id;
+
+    return (
+      <div
+        key={p.id}
+        className={`relative retro-panel-dark px-2 py-1.5 flex flex-col gap-1 transition flex-shrink-0 ${
+          sidebarCard ? 'w-full' : 'min-w-[172px]'
+        } ${
+          p.bankrupt
+            ? 'opacity-45 grayscale'
+            : isTurn
+            ? 'ring-2 ring-amber-400/90 border-amber-300/60 shadow-[0_0_18px_rgba(250,204,21,0.25)]'
+            : 'hover:border-emerald-400/35'
+        }`}
+      >
+        {deltaInfo && (
+          <div
+            key={deltaInfo.key}
+            className={`animate-cash-float pointer-events-none absolute -top-2.5 right-1.5 z-30 px-2 py-0.5 rounded-full text-[10px] font-mono font-black shadow-md whitespace-nowrap ${
+              deltaInfo.delta > 0
+                ? 'bg-emerald-500 text-emerald-950'
+                : 'bg-rose-600 text-white'
+            }`}
+          >
+            {deltaInfo.delta > 0 ? `+৳${deltaInfo.delta}` : `-৳${Math.abs(deltaInfo.delta)}`}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <div
+            className={`relative w-8 h-8 rounded-xl flex items-center justify-center border border-white/25 text-base flex-shrink-0 shadow-md ${
+              isTurn && !p.bankrupt ? 'ring-2 ring-amber-300/80' : ''
+            }`}
+            style={{ backgroundColor: p.color }}
+            title={`${p.name} (${tokenObj?.label || ''})`}
+          >
+            <span>{tokenObj?.icon || '👤'}</span>
+            {p.inJail && (
+              <span
+                className="absolute -bottom-1 -right-1 text-[9px] bg-slate-950/90 rounded-full px-0.5 leading-none border border-white/20"
+                title="জেলে বন্দি"
+              >
+                🔒
+              </span>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] font-black text-white truncate">
+                {p.name}
+              </span>
+              {isMe && (
+                <span className="text-[8px] font-black uppercase px-1 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 flex-shrink-0">
+                  আপনি
+                </span>
+              )}
+              {isTurn && !p.bankrupt && (
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse flex-shrink-0" />
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+              <span
+                className={`font-mono text-[11px] font-black whitespace-nowrap flex-shrink-0 ${
+                  p.money < 0 ? 'text-rose-400' : 'text-emerald-400'
+                }`}
+              >
+                ৳{p.money}
+              </span>
+              <span className="text-[10px] text-amber-300 font-black font-mono whitespace-nowrap flex-shrink-0">
+                🏠{propCount}
+              </span>
+              {sidebarCard && posTile && !p.bankrupt && (
+                <span className="text-[9px] text-emerald-200/70 truncate min-w-0">
+                  • 📍{posTile.short}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {!p.bankrupt && (
+            <div className="flex items-center gap-1 flex-shrink-0">
+              {isMe ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsPropsModalOpen(true)}
+                    title="আপনার সম্পত্তি"
+                    className="retro-btn bg-emerald-800/80 hover:bg-emerald-600 text-amber-300 p-1.5 text-[10px] leading-none rounded-lg"
+                  >
+                    🏠
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsChatOpen(true)}
+                    title="মেসেজ ও আড্ডা"
+                    className="retro-btn bg-emerald-900/90 hover:bg-emerald-700 text-white p-1.5 text-[10px] leading-none rounded-lg"
+                  >
+                    💬
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      hasIncomingFromThis ? setIsTradeModalOpen(true) : openTradeWith(p.id)
+                    }
+                    title={`${p.name}-এর সাথে চুক্তি (Trade)`}
+                    className={`retro-btn p-1.5 text-[10px] leading-none rounded-lg ${
+                      hasIncomingFromThis
+                        ? 'bg-amber-400 text-slate-950 animate-pulse'
+                        : 'bg-sky-700/90 hover:bg-sky-500 text-white'
+                    }`}
+                  >
+                    🤝
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => focusMessagePlayer(p)}
+                    title={`${p.name}-কে মেসেজ দিন`}
+                    className="retro-btn bg-emerald-700/90 hover:bg-emerald-500 text-white p-1.5 text-[10px] leading-none rounded-lg"
+                  >
+                    💬
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Owned Color Neighborhood Swatches (Desktop Sidebar) */}
+        {sidebarCard && ownedTileIds.length > 0 && (
+          <div className="flex items-center gap-1 flex-wrap pt-0.5">
+            {ownedTileIds.slice(0, 11).map((tid) => (
+              <span
+                key={tid}
+                title={BOARD_TILES[tid]?.name}
+                className="w-3 h-1.5 rounded-full border border-white/25"
+                style={{ backgroundColor: BOARD_TILES[tid]?.color || '#22c55e' }}
+              />
+            ))}
+            {ownedTileIds.length > 11 && (
+              <span className="text-[9px] font-mono text-emerald-200/75">
+                +{ownedTileIds.length - 11}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Inline Speech Bubble inside Left Sidebar (Zero board blocking!) */}
+        {sidebarCard && bubbleInfo && (
+          <div
+            key={bubbleInfo.key}
+            className={`animate-pop px-2 py-0.5 rounded-lg text-[10px] font-bold leading-tight truncate font-bengali border ${
+              bubbleInfo.kind === 'sfx'
+                ? 'bg-amber-300 text-slate-950 border-amber-500/50'
+                : 'bg-white text-slate-900 border-emerald-300/60'
+            }`}
+          >
+            {bubbleInfo.text}
+          </div>
+        )}
+
+        {/* Relative Net-Worth Micro Bar */}
+        {sidebarCard && !p.bankrupt && (
+          <div className="w-full h-[2px] bg-black/40 rounded-full overflow-hidden mt-0.5">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${wealthPct}%`, backgroundColor: p.color }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#07130c]">
+      {/* 3D WebGL Canvas */}
+      <BoardCanvas3D
+        ref={canvasRef}
+        state={state}
+        cameraPreset={cameraPreset}
+        onTileClick={(tid) => setInspectedTileId(tid)}
+      />
+
+      {/* Soft Modern Ambient Radial Vignette (Non-blocking) */}
+      <div className="retro-scanlines pointer-events-none fixed inset-0 z-[5]" />
+
+      {/* Pre-Game Lobby Modal */}
+      <LobbyModal
+        isOpen={!state.started}
+        state={state}
+        isHost={isHost}
+        roomCode={roomCode}
+        localPlayer={localPlayer}
+        onUpdateProfile={handleUpdateProfile}
+        onAddBot={handleAddBot}
+        onRemovePlayer={handleRemovePlayer}
+        onUpdateRules={handleUpdateRules}
+        onStartGame={handleStartGame}
+        onCopyLink={copyRoomInviteLink}
+      />
+
+      {/* DESKTOP SIDE-SPACE HUD (Modern Glassmorphic Left & Right Sidebars in Empty Margins) */}
+      {state.started && isDesktop && (
+        <div className="relative z-10 flex h-[100dvh] w-screen justify-between items-stretch p-2.5 lg:p-3.5 gap-2 pointer-events-none">
+          {/* LEFT SIDEBAR: Brand/Options + Detailed Stacked Players + Event Ticker */}
+          <div className="w-[208px] lg:w-[244px] h-full flex flex-col justify-between gap-2 pointer-events-none flex-shrink-0">
+            <div className="flex flex-col gap-2 min-h-0 flex-1">
+              {/* Modern Left Header Control Card */}
+              <div className="relative z-30 retro-panel-dark p-2.5 flex flex-col gap-2 pointer-events-auto flex-shrink-0">
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="bg-gradient-to-br from-[#fde047] to-[#eab308] text-[#7f1d1d] font-black px-2 py-0.5 rounded-lg text-[11px] shadow-sm vintage-title whitespace-nowrap">
+                      বাংলা মনোপলি
+                    </span>
+                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 border border-emerald-400/25">
+                      3D
+                    </span>
+                  </div>
+                  {state.rules.freeParking && (
+                    <span
+                      title="বিশ্রামাগারে জমা টাকা"
+                      className={`retro-lcd px-2 py-0.5 font-mono font-bold text-[10px] whitespace-nowrap rounded-full ${
+                        state.freeParkingPot > 0 ? 'text-amber-300 border-amber-400/40' : ''
+                      }`}
+                    >
+                      🪑 ৳{state.freeParkingPot}
+                    </span>
+                  )}
+                </div>
+
+                {/* Active Turn Detail Banner */}
+                <div className="retro-inset px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] font-bold text-amber-200 font-bengali">
+                  <span
+                    className="w-2 h-2 rounded-full flex-shrink-0 animate-pulse"
+                    style={{ backgroundColor: curPlayer?.color || '#facc15' }}
+                  />
+                  <span className="truncate flex-1">
+                    {curPlayer?.name} • {curTile?.short || curTile?.name}
+                    {curPlayer?.inJail ? ' 🔒' : ''}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-1.5">
+                  {renderCameraMenu('left')}
+                  {renderOptionsMenu('left')}
+                </div>
+              </div>
+
+              {/* Stacked Rich Player Roster */}
+              <div className="relative z-10 flex-1 flex flex-col gap-2 overflow-y-auto no-scrollbar pt-3 -mt-2 pb-1 pointer-events-auto">
+                {state.players.map((p, idx) => renderPlayerCard(p, idx, true))}
+              </div>
+            </div>
+
+            {/* Bottom-Left Event Ticker / Collapsible Chat Drawer */}
+            <div className="pointer-events-auto flex-shrink-0">
+              {!isChatOpen && logs[0] && (
+                <button
+                  type="button"
+                  onClick={() => setIsChatOpen(true)}
+                  className="w-full retro-panel-dark px-2.5 py-1.5 text-[10px] text-emerald-100 truncate flex items-center gap-1.5 hover:border-amber-400/50 text-left"
+                  title="খেলার সব খবর দেখতে ক্লিক করুন"
+                >
+                  <span className="text-amber-300 font-mono font-black flex-shrink-0">
+                    পালা {state.turnNumber}:
+                  </span>
+                  <span className="truncate font-bengali">{logs[0]}</span>
+                </button>
+              )}
+              {renderChatDrawer(true)}
+            </div>
+          </div>
+
+          {/* CENTER BOARD GAP — Completely Open & Unblocked */}
+          <div className="flex-1 pointer-events-none" />
+
+          {/* RIGHT SIDEBAR: Room/Toast + Tile Preview + Pipped Dice Console + Asset/Social Grid */}
+          <div className="w-[198px] lg:w-[232px] h-full flex flex-col justify-between items-end gap-2 pointer-events-none flex-shrink-0">
+            {/* Top-Right Room/Invite Card + Live Reaction Card */}
+            <div className="w-full flex flex-col gap-2 pointer-events-auto">
+              <div className="retro-panel-dark p-2 flex items-center justify-between gap-1.5">
+                <span className="retro-lcd px-2 py-0.5 text-[10px] font-mono font-bold">
+                  {roomCode}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={copyRoomInviteLink}
+                    title="রুম লিংক কপি করুন"
+                    className={`retro-btn px-2 py-1 text-[10px] font-black rounded-lg ${
+                      inviteCopied
+                        ? 'bg-emerald-500 text-emerald-950'
+                        : 'bg-amber-400 hover:bg-amber-300 text-[#051c0c]'
+                    }`}
+                  >
+                    {inviteCopied ? '✓ কপি হয়েছে' : '🔗 আমন্ত্রণ'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const n = !soundEnabled;
+                      setSoundEnabled(n);
+                      soundEngine.setEnabled(n);
+                    }}
+                    title="সাউন্ড চালু / বন্ধ"
+                    className="retro-btn bg-emerald-900/90 hover:bg-emerald-700 text-white px-2 py-1 text-[10px] rounded-lg"
+                  >
+                    {soundEnabled ? '🔊' : '🔇'}
+                  </button>
+                </div>
+              </div>
+
+              {memeInfo && memeInfo.visible && (
+                <div className="retro-panel-dark border-amber-400/50 p-2 text-center animate-pop">
+                  <span className="text-[9px] font-black uppercase bg-rose-700/90 text-white inline-block px-2 py-0.5 rounded-full mb-1">
+                    {memeInfo.tag}
+                  </span>
+                  <div className="text-[11px] font-bold text-amber-200 leading-snug font-bengali">
+                    {memeInfo.text}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom-Right Active Tile Card + Pipped Dice Console + Tools Grid */}
+            <div className="w-full flex flex-col gap-2 pointer-events-auto">
+              {/* Clickable Current Tile Detail Preview Card */}
+              {curTile && (
+                <button
+                  type="button"
+                  onClick={() => setInspectedTileId(curTile.id)}
+                  className="retro-panel-dark p-2 text-left hover:border-amber-400/50 transition group w-full"
+                  title="সম্পূর্ণ দলিল দেখতে ক্লিক করুন"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-8 rounded-full border border-white/25 flex-shrink-0"
+                      style={{ backgroundColor: curTile.color }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[9px] uppercase tracking-wider text-emerald-300/80 font-bold flex justify-between">
+                        <span>বর্তমান অবস্থান</span>
+                        <span className="group-hover:text-amber-300">দলিল ↗</span>
+                      </div>
+                      <div className="text-xs font-black text-white truncate font-bengali">
+                        {curTile.name}
+                      </div>
+                      <div className="text-[10px] text-emerald-200/85 font-mono">
+                        {curTileOwner
+                          ? `মালিক: ${curTileOwner.name}`
+                          : curTile.price > 0
+                          ? `মূল্য: ৳${curTile.price} • উন্মুক্ত`
+                          : 'বোর্ড স্পেশাল ঘর'}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {/* Modern Pipped Dice & Turn Console */}
+              <div className="retro-panel-dark p-2.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between border-b border-emerald-400/15 pb-1.5">
+                  <div>
+                    <div className="text-[10px] font-black text-amber-300">
+                      🎲 পালা {state.turnNumber}
+                    </div>
+                    <div className="text-[10px] font-mono text-emerald-200/80">
+                      মোট: {state.dice[0] + state.dice[1]}
+                      {state.dice[0] === state.dice[1] ? ' • ডাবল!' : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <DieFace2D value={state.dice[0]} shaking={isAnimating} />
+                    <DieFace2D value={state.dice[1]} shaking={isAnimating} />
+                  </div>
+                </div>
+
+                {renderTurnActions(true)}
+              </div>
+
+              {/* 2x2 Quick Actions Grid */}
+              <div className="retro-panel-dark p-2 grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => setIsPropsModalOpen(true)}
+                  title="আপনার সম্পত্তি ও বাড়ি নির্মাণ"
+                  className="retro-btn bg-emerald-800/80 hover:bg-emerald-600 text-amber-300 font-black px-1.5 py-2 text-[11px] flex items-center justify-center gap-1"
+                >
+                  <span>🏠</span>
+                  <span>সম্পত্তি ({myPropCount})</span>
+                </button>
+
+                <button
+                  onClick={() => openTradeWith(null, null)}
+                  title="জমি বেচাকেনা ও চুক্তি"
+                  className={`relative retro-btn font-black px-1.5 py-2 text-[11px] flex items-center justify-center gap-1 ${
+                    incomingTrade
+                      ? 'bg-amber-400 text-slate-950 animate-pulse'
+                      : 'bg-sky-700/90 hover:bg-sky-500 text-white'
+                  }`}
+                >
+                  <span>🤝</span>
+                  <span>চুক্তি</span>
+                  {incomingTrade && (
+                    <span className="bg-rose-600 text-white text-[9px] px-1.5 rounded-full">
+                      ১
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsChatOpen((prev) => !prev)}
+                  title="মেসেজ ও খেলার খবর"
+                  className={`relative retro-btn px-1.5 py-2 text-[11px] font-black flex items-center justify-center gap-1 ${
+                    isChatOpen
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-[#173d24] hover:bg-emerald-700 text-amber-300'
+                  }`}
+                >
+                  <span>💬</span>
+                  <span>আড্ডা</span>
+                  {unreadChatCount > 0 && (
+                    <span className="bg-rose-600 text-white text-[9px] font-mono font-black px-1.5 rounded-full leading-tight">
+                      {unreadChatCount}
+                    </span>
+                  )}
+                </button>
+
+                <SoundboardBar
+                  onTriggerSound={(key) => {
+                    triggerPlayerBubble(
+                      localPlayerId,
+                      MEME_BUBBLE_LABELS[key] || '🎵 সাউন্ড!',
+                      'sfx'
+                    );
+                    broadcastToPeers({ type: 'MEME_SFX', key, senderId: localPlayerId });
+                  }}
+                  memeInfo={memeInfo}
+                  popoverAlign="right"
+                  showToast={false}
+                  fullWidth
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE PORTRAIT HUD (Top/Bottom Empty Margins) */}
+      {state.started && !isDesktop && (
+        <div className="relative z-10 flex h-[100dvh] w-screen flex-col justify-between p-1.5 pointer-events-none">
+          <div className="flex flex-col gap-1 min-w-0">
+            <div className="relative z-30 retro-panel-dark pointer-events-auto flex items-center justify-between gap-1 px-2 py-1">
+              <div className="flex items-center gap-1 min-w-0 flex-1">
+                <span className="bg-gradient-to-br from-[#fde047] to-[#eab308] text-[#7f1d1d] font-black px-1.5 py-0.5 rounded-md text-[10px] vintage-title whitespace-nowrap flex-shrink-0">
+                  বাংলা মনোপলি
+                </span>
+                <span className="retro-inset px-1.5 py-0.5 text-[10px] font-black text-amber-200 truncate font-bengali">
+                  ► {curPlayer?.name}: {curTile?.short || curTile?.name}
+                  {curPlayer?.inJail ? ' 🔒' : ''} ◄
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 flex-shrink-0">
+                {state.rules.freeParking && (
+                  <span className="retro-lcd px-1.5 py-0.5 font-mono font-bold text-[10px] whitespace-nowrap">
+                    🪑 ৳{state.freeParkingPot}
+                  </span>
+                )}
+                {renderCameraMenu('right')}
+                {renderOptionsMenu('right')}
+              </div>
+            </div>
+
+            <div className="relative z-10 flex flex-nowrap gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar pt-3 -mt-3 pb-0.5 max-w-full">
+              {state.players.map((p, idx) => renderPlayerCard(p, idx, false))}
+            </div>
+
+            {activeSpeakers.length > 0 && (
+              <div className="flex flex-wrap gap-1 pointer-events-none">
+                {activeSpeakers.slice(0, 2).map((sp) => {
+                  const b = playerBubbles[sp.id];
+                  const tok = TOKEN_LIST.find((t) => t.id === sp.token);
+                  return (
+                    <div
+                      key={b.key}
+                      className={`animate-pop flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border shadow-md max-w-[92vw] ${
+                        b.kind === 'sfx'
+                          ? 'bg-amber-300 text-slate-950 border-amber-500/60'
+                          : 'bg-white text-slate-900 border-emerald-400/60'
+                      }`}
+                    >
+                      <span
+                        className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] flex-shrink-0"
+                        style={{ backgroundColor: sp.color }}
+                      >
+                        {tok?.icon || '👤'}
+                      </span>
+                      <span className="font-black text-rose-800 flex-shrink-0">{sp.name}:</span>
+                      <span className="truncate font-bengali">{b.text}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col items-center gap-1 w-full">
+            {renderChatDrawer(false)}
+
+            {!isChatOpen && logs[0] && (
+              <button
+                type="button"
+                onClick={() => setIsChatOpen(true)}
+                className="pointer-events-auto bg-[#071c10]/85 backdrop-blur-md border border-emerald-400/25 rounded-full px-3 py-0.5 text-[10px] text-emerald-100 max-w-[90vw] truncate flex items-center gap-1.5 hover:border-amber-400/50"
+              >
+                <span className="text-amber-300 font-mono font-black flex-shrink-0">
+                  পালা {state.turnNumber}:
+                </span>
+                <span className="truncate font-bengali">{logs[0]}</span>
+              </button>
+            )}
+
+            <div className="retro-panel-dark px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 pointer-events-auto max-w-full">
+              <button
+                type="button"
+                onClick={() => setIsChatOpen((prev) => !prev)}
+                className={`relative retro-btn px-2 py-1.5 text-xs font-black flex items-center gap-1 ${
+                  isChatOpen ? 'bg-amber-400 text-slate-950' : 'bg-[#173d24] text-amber-300'
+                }`}
+              >
+                <span>💬</span>
+                {unreadChatCount > 0 && (
+                  <span className="bg-rose-600 text-white text-[9px] font-mono font-black px-1.5 rounded-full leading-tight">
+                    {unreadChatCount}
+                  </span>
+                )}
+              </button>
+
+              <SoundboardBar
+                onTriggerSound={(key) => {
+                  triggerPlayerBubble(
+                    localPlayerId,
+                    MEME_BUBBLE_LABELS[key] || '🎵 সাউন্ড!',
+                    'sfx'
+                  );
+                  broadcastToPeers({ type: 'MEME_SFX', key, senderId: localPlayerId });
+                }}
+                memeInfo={memeInfo}
+              />
+
+              <div className="flex items-center gap-1">
+                <DieFace2D value={state.dice[0]} shaking={isAnimating} size="sm" />
+                <DieFace2D value={state.dice[1]} shaking={isAnimating} size="sm" />
+              </div>
+
+              {renderTurnActions(false)}
+
+              <button
+                onClick={() => setIsPropsModalOpen(true)}
+                className="retro-btn bg-emerald-800/80 text-amber-300 font-black px-2 py-1.5 text-xs flex items-center gap-1"
+              >
+                <span>🏠</span>
+                <span className="font-mono">({myPropCount})</span>
+              </button>
+
+              <button
+                onClick={() => openTradeWith(null, null)}
+                className={`relative retro-btn font-black px-2 py-1.5 text-xs flex items-center gap-1 ${
+                  incomingTrade ? 'bg-amber-400 text-slate-950 animate-pulse' : 'bg-sky-700 text-white'
+                }`}
+              >
+                <span>🤝</span>
+                {incomingTrade && (
+                  <span className="bg-rose-600 text-white text-[9px] px-1.5 rounded-full">
+                    ১
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Title Deed Modal */}
+      <DeedModal
+        tileId={inspectedTileId}
+        isOpen={inspectedTileId !== null}
+        onClose={() => setInspectedTileId(null)}
+        state={state}
+        localPlayerId={localPlayerId}
+        onTradeWithOwner={(ownerId, tid) => openTradeWith(ownerId, tid)}
+        onModifyProperty={handleModifyProperty}
+      />
+
+      {/* Card Modal */}
+      <CardModal
+        isOpen={activeCard !== null}
+        card={activeCard?.card || null}
+        deckType={activeCard?.deck || 'CHANCE'}
+        onConfirm={() => {
+          setActiveCard(null);
+          if (pendingCardRef.current) {
+            const cb = pendingCardRef.current;
+            pendingCardRef.current = null;
+            cb();
+          }
+        }}
+      />
+
+      {/* Live Timed Auction Modal */}
+      <AuctionModal
+        isOpen={state.auction !== null}
+        auction={state.auction}
+        state={state}
+        localPlayerId={localPlayerId}
+        onBid={handlePlaceBid}
+      />
+
+      {/* Properties & Building Modal */}
+      <PropertiesModal
+        isOpen={isPropsModalOpen}
+        onClose={() => setIsPropsModalOpen(false)}
+        state={state}
+        localPlayerId={localPlayerId}
+        onModifyProperty={handleModifyProperty}
+        onInspectTile={(tid) => {
+          setIsPropsModalOpen(false);
+          setInspectedTileId(tid);
+        }}
+      />
+
+      {/* Trade Negotiation Modal */}
+      <TradeModal
+        isOpen={isTradeModalOpen}
+        onClose={() => setIsTradeModalOpen(false)}
+        state={state}
+        localPlayerId={localPlayerId}
+        initialTargetId={tradeTargetId}
+        initialReqTileId={tradeReqTileId}
+        onSendOffer={handleSendTradeOffer}
+        incomingTrade={incomingTrade}
+        onAcceptTrade={(t) => {
+          setIncomingTrade(null);
+          if (isHost) {
+            executeTradeTransfer(t);
+          } else {
+            broadcastToPeers({ type: 'ACTION', action: { type: 'TRADE_ACCEPT', trade: t } });
+          }
+        }}
+        onDeclineTrade={(t) => {
+          setIncomingTrade(null);
+          addLog('চুক্তির অফারটি বাতিল করা হলো।');
+          const me = state.players.find((p) => p.id === localPlayerId);
+          if (t) {
+            if (isHost) {
+              if (t.fromId !== localPlayerId) {
+                broadcastToPeers({
+                  type: 'TRADE_DECLINE',
+                  toId: t.fromId,
+                  fromId: localPlayerId,
+                  fromName: me?.name || 'খেলোয়াড়',
+                });
+              }
+            } else {
+              broadcastToPeers({
+                type: 'ACTION',
+                action: {
+                  type: 'TRADE_DECLINE',
+                  toId: t.fromId,
+                  fromId: localPlayerId,
+                  fromName: me?.name || 'খেলোয়াড়',
+                },
+              });
+            }
+          }
+        }}
+      />
+
+      {/* Victory Overlay Modal */}
+      <VictoryModal
+        isOpen={winnerPlayer !== null}
+        winner={winnerPlayer}
+        onRestart={handleRestartGame}
+      />
+    </div>
+  );
+}
