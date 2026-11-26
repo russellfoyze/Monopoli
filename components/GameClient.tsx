@@ -3109,7 +3109,7 @@ export default function GameClient() {
     </div>
   );
 
-  const renderTurnActions = (stacked: boolean) => {
+  const renderTurnActions = (stacked: boolean, hideRollButton: boolean = false) => {
     if (!isMyTurn) {
       return (
         <div
@@ -3136,15 +3136,23 @@ export default function GameClient() {
             </button>
           ) : (
             <div className={stacked ? 'flex items-center gap-1.5 w-full' : 'flex items-center gap-1'}>
-              <button
-                onClick={onRollClicked}
-                disabled={isAnimating}
-                className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${
-                  stacked ? 'flex-1' : ''
-                }`}
-              >
-                {lang === 'en' ? '🎲 Roll Dice' : '🎲 ছক্কা চালুন'}
-              </button>
+              {hideRollButton ? (
+                <div className="flex-1 retro-inset px-2.5 py-1.5 text-[11px] font-bold text-amber-300 text-center">
+                  {isAnimating
+                    ? (lang === 'en' ? '🎲 Rolling...' : '🎲 ছক্কা ঘুরছে...')
+                    : (lang === 'en' ? '👇 Roll Dice below' : '👇 নিচে ছক্কা চালুন')}
+                </div>
+              ) : (
+                <button
+                  onClick={onRollClicked}
+                  disabled={isAnimating}
+                  className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${
+                    stacked ? 'flex-1' : ''
+                  }`}
+                >
+                  {lang === 'en' ? '🎲 Roll Dice' : '🎲 ছক্কা চালুন'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsBankruptModalOpen(true)}
@@ -3737,8 +3745,19 @@ export default function GameClient() {
             </div>
           </div>
 
-          {/* CENTER BOARD GAP — Completely Open & Unblocked */}
-          <div className="flex-1 pointer-events-none" />
+          {/* CENTER BOARD GAP — Completely Open & Unblocked, with clear Bottom-Middle Roll Dice button in Web View */}
+          <div className="flex-1 h-full flex flex-col justify-end items-center pb-2.5 pointer-events-none">
+            {isMyTurn && state.turnPhase === 'ROLL' && curPlayer.money >= 0 && (
+              <button
+                type="button"
+                onClick={onRollClicked}
+                disabled={isAnimating}
+                className="pointer-events-auto retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-8 py-2.5 lg:px-10 lg:py-3 text-base lg:text-lg font-vintage rounded-2xl shadow-[0_6px_28px_rgba(185,28,28,0.65)] ring-2 ring-amber-300/80 hover:scale-105 active:scale-95 transition animate-pop"
+              >
+                {lang === 'en' ? '🎲 Roll Dice' : '🎲 ছক্কা চালুন'}
+              </button>
+            )}
+          </div>
 
           {/* RIGHT SIDEBAR: Room/Toast + Tile Preview + Pipped Dice Console + Asset/Social Grid */}
           <div className="w-[214px] lg:w-[244px] h-full flex flex-col justify-between items-end gap-2 pointer-events-none flex-shrink-0">
@@ -3854,7 +3873,7 @@ export default function GameClient() {
                   </div>
                 </div>
 
-                {renderTurnActions(true)}
+                {renderTurnActions(true, true)}
               </div>
 
               {/* 2x2 Quick Actions Grid */}
