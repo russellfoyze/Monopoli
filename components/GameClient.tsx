@@ -280,6 +280,7 @@ export default function GameClient() {
   const roomCodeRef = useRef<string>(roomCode);
   roomCodeRef.current = roomCode;
   const relaySeqRef = useRef<number>(0);
+  const syncVerRef = useRef<number>(0);
   const logsRef = useRef<string[]>(logs);
   logsRef.current = logs;
 
@@ -532,12 +533,31 @@ export default function GameClient() {
     stateRef.current = nextState;
     setState(nextState);
     if (isHostRef.current) {
-      const payload = { type: 'STATE_SYNC', state: nextState };
+      const nextVer = Math.max(Date.now(), syncVerRef.current + 1);
+      syncVerRef.current = nextVer;
+      const payload = {
+        type: 'STATE_SYNC',
+        state: nextState,
+        logs: logsRef.current.slice(0, 25),
+        syncVer: nextVer,
+      };
       guestConnsRef.current.forEach((conn) => {
-        if (conn && conn.open) {
+        if (!conn) return;
+        if (conn.open) {
           try {
             conn.send(payload);
           } catch {}
+        } else if (typeof conn.once === 'function') {
+          conn.once('open', () => {
+            try {
+              conn.send({
+                type: 'STATE_SYNC',
+                state: stateRef.current,
+                logs: logsRef.current.slice(0, 25),
+                syncVer: syncVerRef.current,
+              });
+            } catch {}
+          });
         }
       });
       try {
@@ -546,6 +566,7 @@ export default function GameClient() {
       postRoomRelay({
         room: roomCodeRef.current,
         kind: 'HOST_SYNC',
+        version: nextVer,
         state: nextState,
         logs: logsRef.current.slice(0, 25),
       });
@@ -1567,6 +1588,7 @@ export default function GameClient() {
           type: 'STATE_SYNC',
           state: updatedState,
           logs: logsRef.current.slice(0, 25),
+          syncVer: syncVerRef.current,
         };
         if (conn && conn.open) {
           try {
@@ -1576,6 +1598,13 @@ export default function GameClient() {
           try {
             bcRef.current?.postMessage({ ...welcome, __fromHost: true });
           } catch {}
+          postRoomRelay({
+            room: roomCodeRef.current,
+            kind: 'HOST_SYNC',
+            version: syncVerRef.current,
+            state: updatedState,
+            logs: logsRef.current.slice(0, 25),
+          });
         }
       } else if (curState.started) {
         const rej = {
@@ -1636,6 +1665,7 @@ export default function GameClient() {
           type: 'STATE_SYNC',
           state: next,
           logs: logsRef.current.slice(0, 25),
+          syncVer: syncVerRef.current,
         };
         if (conn && conn.open) {
           try {
@@ -1645,10 +1675,22 @@ export default function GameClient() {
         addLog(`👋 ${cleanName} রুমে যোগ দিয়েছেন!`);
       }
     } else if (msg.type === 'STATE_SYNC' && !isHostRef.current) {
+      if (!msg.state) return;
+      const incomingVer = typeof msg.syncVer === 'number' ? msg.syncVer : 0;
+      if (guestSyncedRef.current && incomingVer > 0 && incomingVer < syncVerRef.current) {
+        return;
+      }
+      if (incomingVer > syncVerRef.current) {
+        syncVerRef.current = incomingVer;
+      }
+      const wasStarted = stateRef.current.started;
       stateRef.current = msg.state;
       setState(msg.state);
       if (Array.isArray(msg.logs) && msg.logs.length > 0) {
         setLogs(msg.logs);
+      }
+      if (!wasStarted && msg.state.started) {
+        soundEngine.playViral('start');
       }
       if (!guestSyncedRef.current) {
         guestSyncedRef.current = true;
@@ -1817,18 +1859,35 @@ export default function GameClient() {
     let hostPollBusy = false;
     let guestPollBusy = false;
     let lastGuestRelayJoin = 0;
+    let lastGuestRelayPoll = 0;
+    let hostTick = 0;
+
+    let handleWakeSync: (() => void) | null = null;
 
     if (host) {
+      const initVer = Math.max(Date.now(), syncVerRef.current + 1);
+      syncVerRef.current = initVer;
       postRoomRelay({
         room: code,
         kind: 'HOST_SYNC',
+        version: initVer,
         state: stateRef.current,
         logs: logsRef.current.slice(0, 25),
       });
       hostRelayTimer = setInterval(async () => {
         if (unmounted || hostPollBusy) return;
         hostPollBusy = true;
+        hostTick++;
         try {
+          if (hostTick % 3 === 0) {
+            postRoomRelay({
+              room: code,
+              kind: 'HOST_SYNC',
+              version: syncVerRef.current || Date.now(),
+              state: stateRef.current,
+              logs: logsRef.current.slice(0, 25),
+            });
+          }
           const res = await fetch(`/api/room?room=${encodeURIComponent(code)}&role=host`, {
             cache: 'no-store',
           });
@@ -1845,6 +1904,7 @@ export default function GameClient() {
       }, 900);
     } else {
       relaySeqRef.current = 0;
+      syncVerRef.current = 0;
       const sendRelayJoin = () => {
         const prof = profileRef.current;
         const mid = `rjoin-${myId}-${Date.now().toString(36)}`;
@@ -1864,16 +1924,22 @@ export default function GameClient() {
       };
       sendRelayJoin();
 
-      guestRelayTimer = setInterval(async () => {
+      const pollGuestRelay = async (force = false) => {
         if (unmounted || guestPollBusy) return;
-        if (hostConnRef.current && hostConnRef.current.open && guestSyncedRef.current) return;
+        const hasOpenP2P = Boolean(
+          hostConnRef.current && hostConnRef.current.open && guestSyncedRef.current
+        );
+        const nowTs = Date.now();
+        if (!force && hasOpenP2P && nowTs - lastGuestRelayPoll < 2400) return;
+
         guestPollBusy = true;
+        lastGuestRelayPoll = nowTs;
         try {
-          if (!guestSyncedRef.current && Date.now() - lastGuestRelayJoin > 1800) {
+          if (!guestSyncedRef.current && nowTs - lastGuestRelayJoin > 1800) {
             sendRelayJoin();
           }
           const res = await fetch(
-            `/api/room?room=${encodeURIComponent(code)}&role=guest&after=${relaySeqRef.current}`,
+            `/api/room?room=${encodeURIComponent(code)}&role=guest&after=${relaySeqRef.current}&ver=${syncVerRef.current}`,
             { cache: 'no-store' }
           );
           if (res.ok) {
@@ -1895,8 +1961,9 @@ export default function GameClient() {
                   type: 'STATE_SYNC',
                   state: data.state,
                   logs: data.logs,
+                  syncVer: typeof data.version === 'number' ? data.version : undefined,
                 });
-                if (typeof data.seq === 'number' && data.seq > relaySeqRef.current) {
+                if (typeof data.seq === 'number') {
                   relaySeqRef.current = data.seq;
                 }
               } else if (data.state.started) {
@@ -1907,7 +1974,24 @@ export default function GameClient() {
           }
         } catch {}
         guestPollBusy = false;
+      };
+
+      guestRelayTimer = setInterval(() => {
+        pollGuestRelay(false);
       }, 850);
+
+      handleWakeSync = () => {
+        if (document.visibilityState === 'visible') {
+          pollGuestRelay(true);
+          if (peerRef.current && peerRef.current.disconnected && !peerRef.current.destroyed) {
+            try {
+              peerRef.current.reconnect();
+            } catch {}
+          }
+        }
+      };
+      document.addEventListener('visibilitychange', handleWakeSync);
+      window.addEventListener('focus', handleWakeSync);
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2131,6 +2215,16 @@ export default function GameClient() {
             (c) => c && c.peer !== conn.peer
           );
           guestConnsRef.current.push(conn);
+          conn.on('open', () => {
+            try {
+              conn.send({
+                type: 'STATE_SYNC',
+                state: stateRef.current,
+                logs: logsRef.current.slice(0, 25),
+                syncVer: syncVerRef.current,
+              });
+            } catch {}
+          });
           conn.on('data', (d) => handlePeerDataRef.current(d, conn));
           conn.on('close', () => {
             guestConnsRef.current = guestConnsRef.current.filter((c) => c !== conn);
@@ -2196,6 +2290,10 @@ export default function GameClient() {
       unmounted = true;
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('pagehide', handleBeforeUnload);
+      if (handleWakeSync) {
+        document.removeEventListener('visibilitychange', handleWakeSync);
+        window.removeEventListener('focus', handleWakeSync);
+      }
       if (hostRelayTimer) clearInterval(hostRelayTimer);
       if (guestRelayTimer) clearInterval(guestRelayTimer);
       if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);

@@ -14,6 +14,7 @@ interface InboxItem {
 
 interface RoomRecord {
   seq: number;
+  version: number;
   state: unknown;
   logs: string[];
   events: RelayEvent[];
@@ -107,6 +108,7 @@ export async function GET(req: NextRequest) {
   const code = normalizeRoomCode(searchParams.get('room'));
   const role = searchParams.get('role') || 'guest';
   const after = Number(searchParams.get('after') || '0') || 0;
+  const clientVer = Number(searchParams.get('ver') || '0') || 0;
 
   if (!code) {
     return NextResponse.json({ ok: true, found: false });
@@ -128,16 +130,19 @@ export async function GET(req: NextRequest) {
       ok: true,
       found: true,
       seq: rec.seq,
+      version: rec.version || 0,
       inbox,
     });
   }
 
   const recentEvents = rec.events.filter((ev) => ev.seq > after);
+  const stateChanged = Boolean(rec.state) && ((rec.version || 0) !== clientVer || rec.seq !== after);
   return NextResponse.json({
     ok: true,
     found: Boolean(rec.state),
     seq: rec.seq,
-    state: rec.seq > after ? rec.state : undefined,
+    version: rec.version || 0,
+    state: stateChanged ? rec.state : undefined,
     logs: after === 0 ? rec.logs : undefined,
     events: recentEvents,
   });
@@ -147,6 +152,7 @@ export async function POST(req: NextRequest) {
   let body: {
     room?: string;
     kind?: string;
+    version?: number;
     state?: unknown;
     logs?: string[];
     msg?: Record<string, unknown>;
@@ -169,6 +175,7 @@ export async function POST(req: NextRequest) {
   if (!rec) {
     rec = {
       seq: 0,
+      version: 0,
       state: null,
       logs: [],
       events: [],
@@ -178,14 +185,22 @@ export async function POST(req: NextRequest) {
   }
 
   if (kind === 'HOST_SYNC') {
-    rec.seq += 1;
-    rec.state = body.state ?? rec.state;
-    if (Array.isArray(body.logs)) {
-      rec.logs = body.logs.slice(0, 30);
+    const incomingVer = typeof body.version === 'number' ? body.version : now;
+    const isNewer = incomingVer > (rec.version || 0) || !rec.state;
+    if (isNewer) {
+      rec.seq += 1;
+      rec.version = incomingVer;
+      rec.state = body.state ?? rec.state;
+      if (Array.isArray(body.logs)) {
+        rec.logs = body.logs.slice(0, 30);
+      }
+      rec.updatedAt = now;
+      await kvSetRoom(code, rec);
+    } else if (now - rec.updatedAt > 5000) {
+      rec.updatedAt = now;
+      await kvSetRoom(code, rec);
     }
-    rec.updatedAt = now;
-    await kvSetRoom(code, rec);
-    return NextResponse.json({ ok: true, seq: rec.seq });
+    return NextResponse.json({ ok: true, seq: rec.seq, version: rec.version });
   }
 
   if (kind === 'HOST_EVENT' && body.msg) {
