@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { BOARD_TILES, COLOR_GROUPS, GameState, TOKEN_LIST } from '@/lib/boardData';
+import { BOARD_TILES, COLOR_GROUPS, GameState, getTokenMeta } from '@/lib/boardData';
 import {
   playerOwnsFullSet,
   getMortgageValue,
@@ -39,7 +39,7 @@ export default function DeedModal({
 
   const ownerId = state.propertyOwners[tileId];
   const owner = ownerId ? state.players.find((p) => p.id === ownerId) : null;
-  const ownerToken = owner ? TOKEN_LIST.find((t) => t.id === owner.token) : null;
+  const ownerToken = owner ? getTokenMeta(owner.token) : null;
   const houseCount = state.houses[tileId] || 0;
   const isMortgaged = !!state.mortgaged[tileId];
   const isOwnedByMe = Boolean(
@@ -336,11 +336,16 @@ export default function DeedModal({
         <div className="px-3.5 py-2.5 bg-emerald-950/5 border-t border-emerald-900/15 flex flex-wrap items-center justify-between gap-2 text-xs font-bold flex-shrink-0">
           <div className="min-w-0 flex-1">
             {owner ? (
-              <span className="flex flex-wrap items-center gap-1">
+              <span className="flex flex-wrap items-center gap-1.5">
                 <span>{lang === 'en' ? 'Owner:' : 'মালিক:'}</span>
-                <span>{ownerToken?.icon || '👤'}</span>
-                <span className="truncate max-w-[110px]" style={{ color: owner.color }}>
-                  {owner.name}
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${
+                    owner.color.toLowerCase() === '#eab308' ? 'text-[#051c0c]' : 'text-white'
+                  } font-black text-[11px] shadow-sm border border-black/20`}
+                  style={{ backgroundColor: owner.color }}
+                >
+                  <span>{ownerToken?.icon || '🚗'}</span>
+                  <span className="truncate max-w-[100px]">{owner.name}</span>
                 </span>
                 {isMortgaged ? (
                   <span className="text-rose-700">{lang === 'en' ? '(Mortgaged)' : '(বন্ধক)'}</span>

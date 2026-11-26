@@ -48,7 +48,18 @@ export interface Card {
   hotel?: number;
 }
 
-export type PlayerTokenType = 'tophat' | 'car' | 'ship' | 'thimble' | 'boot' | 'crown';
+export type PlayerTokenType =
+  | 'sports'
+  | 'car'
+  | 'suv'
+  | 'roadster'
+  | 'pickup'
+  | 'hyper'
+  | 'tophat'
+  | 'ship'
+  | 'thimble'
+  | 'boot'
+  | 'crown';
 
 export interface Player {
   id: string;
@@ -196,15 +207,43 @@ export const CHEST_CARDS: Card[] = [
   { id: 14, text: "পুরোনো মামলার ওয়ারেন্ট! এখনই সোজা জেলে যেতে হবে।", textEn: "Old legal warrant! Go directly to Jail.", action: "JAIL" }
 ];
 
-export const PLAYER_PALETTE = ['#dc2626', '#2563eb', '#16a34a', '#d97706', '#9333ea', '#0891b2'];
+export const PLAYER_PALETTE = ['#dc2626', '#2563eb', '#eab308', '#9333ea', '#0891b2', '#db2777'];
 export const TOKEN_LIST: { id: PlayerTokenType; label: string; labelEn: string; icon: string }[] = [
-  { id: 'tophat', label: 'জমিদারের টুপি', labelEn: 'Top Hat', icon: '🎩' },
-  { id: 'car', label: 'লাল গাড়ি', labelEn: 'Vintage Car', icon: '🚗' },
-  { id: 'ship', label: 'পদ্মার লঞ্চ', labelEn: 'Padma Steamer', icon: '🚢' },
-  { id: 'thimble', label: 'সেলাই কাপ', labelEn: 'Thimble', icon: '🧵' },
-  { id: 'boot', label: 'চামড়ার বুট', labelEn: 'Leather Boot', icon: '👢' },
-  { id: 'crown', label: 'নবাবের মুকুট', labelEn: 'Nawab Crown', icon: '👑' },
+  { id: 'sports',   label: 'স্পোর্টস জিটি',   labelEn: 'Sports GT',     icon: '🏎️' },
+  { id: 'car',      label: 'ক্লাসিক সেডান',  labelEn: 'Classic Sedan', icon: '🚗' },
+  { id: 'suv',      label: 'লাক্সারি এসইউভি', labelEn: 'Luxury SUV',    icon: '🚙' },
+  { id: 'roadster', label: 'রোডস্টার',       labelEn: 'Roadster',      icon: '🚕' },
+  { id: 'pickup',   label: 'পাওয়ার পিকআপ',   labelEn: '4x4 Pickup',    icon: '🛻' },
+  { id: 'hyper',    label: 'সুপার হাইপারকার', labelEn: 'Hypercar',      icon: '🚓' },
 ];
+
+export function normalizeCarToken(token?: string | null): PlayerTokenType {
+  switch (token) {
+    case 'sports':
+    case 'tophat':
+      return 'sports';
+    case 'suv':
+    case 'ship':
+      return 'suv';
+    case 'roadster':
+    case 'thimble':
+      return 'roadster';
+    case 'pickup':
+    case 'boot':
+      return 'pickup';
+    case 'hyper':
+    case 'crown':
+      return 'hyper';
+    case 'car':
+    default:
+      return 'car';
+  }
+}
+
+export function getTokenMeta(tokenId?: string | null) {
+  const norm = normalizeCarToken(tokenId);
+  return TOKEN_LIST.find((t) => t.id === norm) || TOKEN_LIST[0];
+}
 
 export const BOT_NAMES = [
   'জমিদার কাশেম',

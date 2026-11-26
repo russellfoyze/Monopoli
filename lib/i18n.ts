@@ -1,4 +1,4 @@
-import { BoardTile, Card, PlayerTokenType, TOKEN_LIST, BOT_NAMES, BOT_NAMES_EN } from './boardData';
+import { BoardTile, Card, PlayerTokenType, getTokenMeta, BOT_NAMES, BOT_NAMES_EN } from './boardData';
 
 export type Language = 'bn' | 'en';
 
@@ -401,8 +401,7 @@ export function getTileShort(tile: BoardTile | null | undefined, lang: Language)
 }
 
 export function getTokenLabel(tokenId: PlayerTokenType, lang: Language): string {
-  const tok = TOKEN_LIST.find((t) => t.id === tokenId);
-  if (!tok) return tokenId;
+  const tok = getTokenMeta(tokenId);
   return lang === 'en' ? tok.labelEn || tok.label : tok.label;
 }
 

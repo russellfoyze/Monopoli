@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Player, TOKEN_LIST } from '@/lib/boardData';
+import { Player, getTokenMeta } from '@/lib/boardData';
 import { Language } from '@/lib/i18n';
 
 interface VictoryModalProps {
@@ -13,7 +13,7 @@ interface VictoryModalProps {
 
 export default function VictoryModal({ isOpen, winner, onRestart, lang = 'bn' }: VictoryModalProps) {
   if (!isOpen || !winner) return null;
-  const tok = TOKEN_LIST.find((t) => t.id === winner.token);
+  const tok = getTokenMeta(winner.token);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#030d06]/85 backdrop-blur-md p-4">

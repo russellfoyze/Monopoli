@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { BOARD_TILES, GameState, LiveAuction, TOKEN_LIST } from '@/lib/boardData';
+import { BOARD_TILES, GameState, LiveAuction, getTokenMeta } from '@/lib/boardData';
 import { Language, getTileName } from '@/lib/i18n';
 
 interface AuctionModalProps {
@@ -29,7 +29,7 @@ export default function AuctionModal({
   const leader = auction.leaderId
     ? state.players.find((p) => p.id === auction.leaderId)
     : null;
-  const leaderToken = leader ? TOKEN_LIST.find((t) => t.id === leader.token) : null;
+  const leaderToken = leader ? getTokenMeta(leader.token) : null;
   const me = state.players.find((p) => p.id === localPlayerId);
   const myMoney = me?.money || 0;
   const isLeading = auction.leaderId === localPlayerId;

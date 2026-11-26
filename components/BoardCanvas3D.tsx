@@ -10,6 +10,7 @@ import {
   TILE_WIDTH,
   GameState,
   PlayerTokenType,
+  normalizeCarToken,
 } from '@/lib/boardData';
 import { soundEngine } from '@/lib/soundEngine';
 import { Language } from '@/lib/i18n';
@@ -26,7 +27,7 @@ export interface BoardCanvas3DHandle {
     onComplete?: () => void
   ) => void;
   setCameraPreset: (preset: CameraPresetType) => void;
-  triggerTileEffect: (tileId: number, effect: BoardEffectType) => void;
+  triggerTileEffect: (tileId: number, effect: BoardEffectType, accentColor?: string) => void;
 }
 
 interface BoardCanvas3DProps {
@@ -77,6 +78,14 @@ export function getTileWorldPosition(tileId: number): THREE.Vector3 {
 
 function getTokenOffsetRadius(tileId: number): number {
   return tileId % 10 === 0 ? 0.72 : 0.48;
+}
+
+function getTileTravelRotation(tileId: number): number {
+  const tid = ((tileId % 40) + 40) % 40;
+  if (tid < 10) return Math.PI;
+  if (tid < 20) return Math.PI / 2;
+  if (tid < 30) return 0;
+  return -Math.PI / 2;
 }
 
 function getTileDimensions(tileId: number): { w: number; d: number } {
@@ -722,101 +731,261 @@ function getDiceRotationForValue(val: number): THREE.Euler {
 
 function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Group {
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.22, metalness: 0.58 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.18, metalness: 0.8 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.4, metalness: 0.3 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', roughness: 0.1, metalness: 0.85 });
+  const kind = normalizeCarToken(tokenType);
 
-  // Stepped pedestal base
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.16, 20), mat);
-  base.position.y = 0.08;
-  const trimRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.035, 8, 24), goldMat);
-  trimRing.rotation.x = Math.PI / 2;
-  trimRing.position.y = 0.16;
-  group.add(base, trimRing);
+  // Glossy automotive clearcoat body paint in player's exact color
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    roughness: 0.16,
+    metalness: 0.48,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.12,
+  });
+  const glowRingMat = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    emissive: colorHex,
+    emissiveIntensity: 0.65,
+    roughness: 0.2,
+    metalness: 0.35,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.14, metalness: 0.92 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.18, metalness: 0.85 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.72, metalness: 0.12 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.18, metalness: 0.88 });
+  const darkBaseMat = new THREE.MeshStandardMaterial({ color: '#0b1324', roughness: 0.38, metalness: 0.4 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.25, metalness: 0.25 });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: '#0f172a',
+    emissive: '#38bdf8',
+    emissiveIntensity: 0.12,
+    roughness: 0.08,
+    metalness: 0.85,
+    clearcoat: 1.0,
+  });
+  const headlightMat = new THREE.MeshStandardMaterial({
+    color: '#fef9c3',
+    emissive: '#fde047',
+    emissiveIntensity: 0.9,
+    roughness: 0.15,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: '#ef4444',
+    emissive: '#dc2626',
+    emissiveIntensity: 0.85,
+    roughness: 0.2,
+  });
 
-  if (tokenType === 'tophat') {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.07, 20), mat);
-    brim.position.y = 0.22;
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.64, 20), mat);
-    crown.position.y = 0.56;
-    const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.12, 20), goldMat);
-    ribbon.position.y = 0.34;
-    const topCap = new THREE.Mesh(new THREE.CircleGeometry(0.31, 20), goldMat);
-    topCap.rotation.x = -Math.PI / 2;
-    topCap.position.y = 0.885;
-    group.add(brim, crown, ribbon, topCap);
-  } else if (tokenType === 'car') {
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.24, 0.46), mat);
-    chassis.position.y = 0.32;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.40), mat);
-    cabin.position.set(-0.04, 0.54, 0);
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.15, 0.36), glassMat);
-    windshield.position.set(-0.02, 0.53, 0);
-    const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.48), goldMat);
-    bumper.position.y = 0.22;
-    group.add(chassis, cabin, windshield, bumper);
-    // 4 wheels
-    [
-      [-0.26, 0.20, 0.23],
-      [0.26, 0.20, 0.23],
-      [-0.26, 0.20, -0.23],
-      [0.26, 0.20, -0.23],
-    ].forEach(([wx, wy, wz]) => {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 14), darkMat);
-      wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(wx, wy, wz);
-      group.add(wheel);
+  // Sleek Obsidian Pedestal with glowing Player-Color Perimeter Halo
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.54, 0.07, 24), darkBaseMat);
+  pedestal.position.y = 0.035;
+  const colorHalo = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.035, 10, 28), glowRingMat);
+  colorHalo.rotation.x = Math.PI / 2;
+  colorHalo.position.y = 0.07;
+  group.add(pedestal, colorHalo);
+
+  const addWheel = (wx: number, wy: number, wz: number, r = 0.13, w = 0.09) => {
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 16), tireMat);
+    tire.rotation.x = Math.PI / 2;
+    tire.position.set(wx, wy, wz);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.016, 12), rimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(wx, wy, wz);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r * 0.22, w + 0.024, 8), glowRingMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(wx, wy, wz);
+    group.add(tire, rim, hub);
+  };
+
+  const addLightsAndBumpers = (frontX: number, rearX: number, bodyW: number, lightY: number) => {
+    const fBumper = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, bodyW + 0.04), chromeMat);
+    fBumper.position.set(frontX + 0.02, 0.19, 0);
+    const rBumper = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, bodyW + 0.04), chromeMat);
+    rBumper.position.set(rearX - 0.02, 0.19, 0);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, bodyW * 0.44), chromeMat);
+    grille.position.set(frontX + 0.015, lightY - 0.02, 0);
+    group.add(fBumper, rBumper, grille);
+
+    [-bodyW * 0.34, bodyW * 0.34].forEach((lz) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.07, 0.11), headlightMat);
+      hl.position.set(frontX + 0.015, lightY, lz);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.065, 0.12), taillightMat);
+      tl.position.set(rearX - 0.015, lightY + 0.01, lz);
+      group.add(hl, tl);
     });
-  } else if (tokenType === 'ship') {
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.22, 0.40), mat);
-    hull.position.y = 0.28;
-    const bow = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.26, 4), mat);
-    bow.rotation.z = -Math.PI / 2;
-    bow.rotation.x = Math.PI / 4;
-    bow.position.set(0.56, 0.28, 0);
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.20, 0.32), goldMat);
-    deck.position.y = 0.49;
-    const windows = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.08, 0.34), glassMat);
-    windows.position.y = 0.50;
-    const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.28, 12), mat);
-    funnel.position.set(-0.08, 0.72, 0);
-    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.10, 0.03), new THREE.MeshStandardMaterial({ color: '#dc2626' }));
-    flag.position.set(-0.18, 0.84, 0);
-    group.add(hull, bow, deck, windows, funnel, flag);
-  } else if (tokenType === 'crown') {
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.32, 0.34, 12), goldMat);
-    band.position.y = 0.35;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const point = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 6), goldMat);
-      point.position.set(Math.cos(a) * 0.32, 0.60, Math.sin(a) * 0.32);
-      group.add(point);
-    }
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.21), mat);
-    gem.position.y = 0.64;
-    group.add(band, gem);
-  } else if (tokenType === 'boot') {
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.38), darkMat);
-    sole.position.set(0.06, 0.23, 0);
-    const vamp = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.18, 0.34), mat);
-    vamp.position.set(0.06, 0.36, 0);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.48, 16), mat);
-    leg.position.set(-0.14, 0.62, 0);
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.045, 8, 18), goldMat);
-    cuff.rotation.x = Math.PI / 2;
-    cuff.position.set(-0.14, 0.84, 0);
-    group.add(sole, vamp, leg, cuff);
+  };
+
+  if (kind === 'sports') {
+    // 1. Low-slung Super Sports GT with racing stripe & rear wing spoiler
+    const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.20, 0.54), bodyMat);
+    lowerBody.position.y = 0.27;
+    const frontHood = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.50), bodyMat);
+    frontHood.position.set(0.32, 0.30, 0);
+    frontHood.rotation.z = -0.14;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.19, 0.42), bodyMat);
+    cabin.position.set(-0.08, 0.45, 0);
+    const glassCabin = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.13, 0.44), glassMat);
+    glassCabin.position.set(-0.06, 0.44, 0);
+    // Twin center racing stripe
+    [-0.07, 0.07].forEach((sz) => {
+      const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.015, 0.055), stripeMat);
+      hoodStripe.position.set(0.30, 0.378, sz);
+      hoodStripe.rotation.z = -0.14;
+      const roofStripe = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.015, 0.055), stripeMat);
+      roofStripe.position.set(-0.08, 0.55, sz);
+      group.add(hoodStripe, roofStripe);
+    });
+    // GT Rear Wing Spoiler
+    [-0.17, 0.17].forEach((pz) => {
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.03), darkBaseMat);
+      pylon.position.set(-0.46, 0.43, pz);
+      group.add(pylon);
+    });
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.54), bodyMat);
+    wing.position.set(-0.48, 0.51, 0);
+    wing.rotation.z = 0.18;
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.04, 0.56), darkBaseMat);
+    splitter.position.set(0.53, 0.17, 0);
+    group.add(lowerBody, frontHood, cabin, glassCabin, wing, splitter);
+    addLightsAndBumpers(0.53, -0.53, 0.52, 0.27);
+    addWheel(0.30, 0.19, 0.27, 0.125, 0.095);
+    addWheel(-0.30, 0.19, 0.27, 0.13, 0.105);
+    addWheel(0.30, 0.19, -0.27, 0.125, 0.095);
+    addWheel(-0.30, 0.19, -0.27, 0.13, 0.105);
+  } else if (kind === 'suv') {
+    // 2. Luxury 4x4 SUV with roof rack rails & rear spare tire
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.26, 0.56), bodyMat);
+    chassis.position.y = 0.34;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.25, 0.50), bodyMat);
+    cabin.position.set(-0.14, 0.58, 0);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.52), glassMat);
+    glass.position.set(-0.14, 0.57, 0);
+    // Chrome roof rails
+    [-0.19, 0.19].forEach((rz) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.04), chromeMat);
+      rail.position.set(-0.15, 0.725, rz);
+      group.add(rail);
+    });
+    // Rear-mounted spare tire + alloy cover
+    const spareTire = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 16), tireMat);
+    spareTire.rotation.z = Math.PI / 2;
+    spareTire.position.set(-0.53, 0.42, 0);
+    const spareCap = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.09, 12), bodyMat);
+    spareCap.rotation.z = Math.PI / 2;
+    spareCap.position.set(-0.54, 0.42, 0);
+    // Side step bars
+    [-0.29, 0.29].forEach((sz) => {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.06), chromeMat);
+      step.position.set(0, 0.20, sz);
+      group.add(step);
+    });
+    group.add(chassis, cabin, glass, spareTire, spareCap);
+    addLightsAndBumpers(0.51, -0.51, 0.54, 0.35);
+    addWheel(0.32, 0.22, 0.28, 0.15, 0.10);
+    addWheel(-0.30, 0.22, 0.28, 0.15, 0.10);
+    addWheel(0.32, 0.22, -0.28, 0.15, 0.10);
+    addWheel(-0.30, 0.22, -0.28, 0.15, 0.10);
+  } else if (kind === 'roadster') {
+    // 3. Open-Top Convertible Roadster with dual headrests & chrome roll hoops
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.21, 0.52), bodyMat);
+    hull.position.y = 0.27;
+    const interior = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), darkBaseMat);
+    interior.position.set(-0.06, 0.365, 0);
+    const windshieldFrame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.19, 0.46), chromeMat);
+    windshieldFrame.position.set(0.16, 0.46, 0);
+    windshieldFrame.rotation.z = 0.35;
+    const windshieldGlass = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.42), glassMat);
+    windshieldGlass.position.set(0.16, 0.46, 0);
+    windshieldGlass.rotation.z = 0.35;
+    // Dual headrest seats + chrome roll-hoops
+    [-0.11, 0.11].forEach((hz) => {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 0.13), new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.45 }));
+      seat.position.set(-0.18, 0.43, hz);
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 16, Math.PI), chromeMat);
+      hoop.rotation.y = Math.PI / 2;
+      hoop.position.set(-0.24, 0.45, hz);
+      group.add(seat, hoop);
+    });
+    const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.54), chromeMat);
+    sideTrim.position.y = 0.28;
+    group.add(hull, interior, windshieldFrame, windshieldGlass, sideTrim);
+    addLightsAndBumpers(0.51, -0.51, 0.50, 0.28);
+    addWheel(0.31, 0.19, 0.265, 0.125, 0.09);
+    addWheel(-0.31, 0.19, 0.265, 0.125, 0.09);
+    addWheel(0.31, 0.19, -0.265, 0.125, 0.09);
+    addWheel(-0.31, 0.19, -0.265, 0.125, 0.09);
+  } else if (kind === 'pickup') {
+    // 4. Muscular 4x4 Pickup Truck with open cargo bed & chrome roll-bar
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.24, 0.56), bodyMat);
+    chassis.position.y = 0.33;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.50), bodyMat);
+    cab.position.set(0.04, 0.56, 0);
+    const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.17, 0.52), glassMat);
+    cabGlass.position.set(0.04, 0.56, 0);
+    // Open Cargo Bed walls + dark bed liner
+    const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 0.46), darkBaseMat);
+    bedFloor.position.set(-0.33, 0.44, 0);
+    [-0.24, 0.24].forEach((bz) => {
+      const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.10, 0.05), bodyMat);
+      sideWall.position.set(-0.33, 0.47, bz);
+      const bedRail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.035), chromeMat);
+      bedRail.position.set(-0.33, 0.535, bz);
+      group.add(sideWall, bedRail);
+    });
+    const rollBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.44), chromeMat);
+    rollBar.position.set(-0.18, 0.56, 0);
+    const bullBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.34), chromeMat);
+    bullBar.position.set(0.56, 0.30, 0);
+    group.add(chassis, cab, cabGlass, bedFloor, rollBar, bullBar);
+    addLightsAndBumpers(0.54, -0.54, 0.54, 0.35);
+    addWheel(0.34, 0.22, 0.285, 0.15, 0.105);
+    addWheel(-0.33, 0.22, 0.285, 0.15, 0.105);
+    addWheel(0.34, 0.22, -0.285, 0.15, 0.105);
+    addWheel(-0.33, 0.22, -0.285, 0.15, 0.105);
+  } else if (kind === 'hyper') {
+    // 5. Royal Wedge Hypercar with gold aero crest, dorsal fin & LED light bar
+    const wedge = new THREE.Mesh(new THREE.BoxGeometry(1.10, 0.18, 0.58), bodyMat);
+    wedge.position.y = 0.25;
+    const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 0.48, 8), glassMat);
+    canopy.rotation.z = Math.PI / 2;
+    canopy.scale.set(0.75, 1, 1.35);
+    canopy.position.set(0.02, 0.39, 0);
+    // Gold side aero intake blades
+    [-0.27, 0.27].forEach((sz) => {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.13, 0.06), goldMat);
+      blade.position.set(-0.12, 0.27, sz);
+      group.add(blade);
+    });
+    // Center dorsal fin + crown roof ornament
+    const dorsal = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.03), bodyMat);
+    dorsal.position.set(-0.32, 0.42, 0);
+    const rearWing = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.035, 0.56), goldMat);
+    rearWing.position.set(-0.50, 0.45, 0);
+    const noseCrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, 0.10), goldMat);
+    noseCrest.position.set(0.34, 0.345, 0);
+    group.add(wedge, canopy, dorsal, rearWing, noseCrest);
+    addLightsAndBumpers(0.55, -0.55, 0.55, 0.25);
+    addWheel(0.33, 0.19, 0.285, 0.13, 0.105);
+    addWheel(-0.32, 0.19, 0.285, 0.135, 0.115);
+    addWheel(0.33, 0.19, -0.285, 0.13, 0.105);
+    addWheel(-0.32, 0.19, -0.285, 0.135, 0.115);
   } else {
-    // Thimble
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.37, 0.64, 18), mat);
-    cone.position.y = 0.48;
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), goldMat);
-    cap.position.y = 0.80;
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 8, 18), goldMat);
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 0.72;
-    group.add(cone, cap, band);
+    // 6. Classic City Sedan (default 'car') — sculpted bonnet, saloon roof, chrome beltline
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.23, 0.52), bodyMat);
+    chassis.position.y = 0.29;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.22, 0.44), bodyMat);
+    cabin.position.set(-0.04, 0.51, 0);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.15, 0.46), glassMat);
+    glass.position.set(-0.04, 0.50, 0);
+    const roofTrim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.36), chromeMat);
+    roofTrim.position.set(-0.04, 0.625, 0);
+    const beltline = new THREE.Mesh(new THREE.BoxGeometry(1.03, 0.03, 0.535), chromeMat);
+    beltline.position.y = 0.34;
+    group.add(chassis, cabin, glass, roofTrim, beltline);
+    addLightsAndBumpers(0.51, -0.51, 0.50, 0.30);
+    addWheel(0.30, 0.195, 0.265, 0.13, 0.095);
+    addWheel(-0.30, 0.195, 0.265, 0.13, 0.095);
+    addWheel(0.30, 0.195, -0.265, 0.13, 0.095);
+    addWheel(-0.30, 0.195, -0.265, 0.13, 0.095);
   }
 
   group.traverse((o) => {
@@ -828,15 +997,21 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
   return group;
 }
 
-function buildHouseMesh(): THREE.Group {
+function buildHouseMesh(ownerColor?: string): THREE.Group {
   const g = new THREE.Group();
 
-  // Cream-gold plinth base so house pops off the emerald board
+  // Owner-colored plinth foundation so even houses match the buyer's car color
   const base = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.06, 0.40),
-    new THREE.MeshStandardMaterial({ color: '#fef9c3', roughness: 0.4, metalness: 0.1 })
+    new THREE.BoxGeometry(0.45, 0.065, 0.43),
+    new THREE.MeshStandardMaterial({
+      color: ownerColor || '#fef9c3',
+      emissive: ownerColor || '#000000',
+      emissiveIntensity: ownerColor ? 0.22 : 0,
+      roughness: 0.28,
+      metalness: 0.32,
+    })
   );
-  base.position.y = 0.03;
+  base.position.y = 0.032;
 
   // Warm ivory villa walls matching deed-paper theme
   const body = new THREE.Mesh(
@@ -904,15 +1079,21 @@ function buildHouseMesh(): THREE.Group {
   return g;
 }
 
-function buildHotelMesh(): THREE.Group {
+function buildHotelMesh(ownerColor?: string): THREE.Group {
   const g = new THREE.Group();
 
-  // Golden stepped marble foundation
+  // Owner-colored stepped foundation so hotel matches buyer's car color
   const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(1.10, 0.08, 0.56),
-    new THREE.MeshStandardMaterial({ color: '#fde68a', roughness: 0.3, metalness: 0.35 })
+    new THREE.BoxGeometry(1.14, 0.085, 0.60),
+    new THREE.MeshStandardMaterial({
+      color: ownerColor || '#fde68a',
+      emissive: ownerColor || '#000000',
+      emissiveIntensity: ownerColor ? 0.25 : 0,
+      roughness: 0.26,
+      metalness: 0.35,
+    })
   );
-  plinth.position.y = 0.04;
+  plinth.position.y = 0.042;
 
   // Grand crimson center tower + warm cream corner pilasters
   const body = new THREE.Mesh(
@@ -1006,41 +1187,75 @@ function buildOwnershipMarkerMesh(ownerColor: string, isMortgaged: boolean): THR
   const goldMat = new THREE.MeshStandardMaterial({
     color: isMortgaged ? '#94a3b8' : '#facc15',
     roughness: 0.24,
-    metalness: 0.75,
+    metalness: 0.78,
   });
 
   const barMat = new THREE.MeshStandardMaterial({
     color: isMortgaged ? '#334155' : ownerColor,
     emissive: isMortgaged ? '#0f172a' : ownerColor,
-    emissiveIntensity: isMortgaged ? 0.1 : 0.28,
-    roughness: 0.25,
-    metalness: 0.3,
+    emissiveIntensity: isMortgaged ? 0.12 : 0.42,
+    roughness: 0.22,
+    metalness: 0.35,
   });
 
-  // Full-width brass & player-color territory ribbon along the inner tile border
-  const basePlate = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.05, 0.20), goldMat);
-  basePlate.position.y = 0.025;
+  // 1. Subtle Owner-Color Tile Carpet Tint (leaves bold city name crisp & street group band untouched)
+  const tintMat = new THREE.MeshBasicMaterial({
+    color: isMortgaged ? '#334155' : ownerColor,
+    transparent: true,
+    opacity: isMortgaged ? 0.16 : 0.20,
+    depthWrite: false,
+  });
+  const tintOverlay = new THREE.Mesh(new THREE.PlaneGeometry(1.70, 2.16), tintMat);
+  tintOverlay.rotation.x = -Math.PI / 2;
+  tintOverlay.position.set(0, 0.006, -0.34);
+  g.add(tintOverlay);
 
-  const colorBar = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.08, 0.14), barMat);
-  colorBar.position.y = 0.075;
+  // 2. Full 4-Sided Raised Territory Frame Rails around the bought property tile in Owner's Car Color
+  const railH = 0.045;
+  const sideRailL = new THREE.Mesh(new THREE.BoxGeometry(0.08, railH, 2.98), barMat);
+  sideRailL.position.set(-0.88, railH / 2, -0.01);
+  const sideRailR = new THREE.Mesh(new THREE.BoxGeometry(0.08, railH, 2.98), barMat);
+  sideRailR.position.set(0.88, railH / 2, -0.01);
+  const outerRail = new THREE.Mesh(new THREE.BoxGeometry(1.84, railH, 0.075), barMat);
+  outerRail.position.set(0, railH / 2, 1.46);
+  const innerRimRail = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.06, 0.13), barMat);
+  innerRimRail.position.set(0, 0.03, -1.50);
+  g.add(sideRailL, sideRailR, outerRail, innerRimRail);
 
-  // Raised gold end finials framing the property territory
-  [-0.84, 0.84].forEach((ex) => {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.14, 8), goldMat);
-    cap.position.set(ex, 0.07, 0);
+  // 4 Corner Gold Stud Finials anchoring the colored territory perimeter
+  [
+    [-0.88, -1.50],
+    [0.88, -1.50],
+    [-0.88, 1.46],
+    [0.88, 1.46],
+  ].forEach(([cx, cz]) => {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.11, 8), goldMat);
+    cap.position.set(cx, 0.055, cz);
     g.add(cap);
   });
 
-  // Central Royal Sompotti Crest Shield standing visibly above the ribbon
-  const shieldBack = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.07, 6), goldMat);
+  // 3. Inner Rim Royal Territory Crest & Color-Matched Mini Car Emblem at z = -1.56
+  const basePlate = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.045, 0.19), goldMat);
+  basePlate.position.set(0, 0.022, -1.56);
+
+  const colorBar = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.085, 0.13), barMat);
+  colorBar.position.set(0, 0.075, -1.56);
+
+  const shieldBack = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.07, 6), goldMat);
   shieldBack.rotation.x = Math.PI / 2;
-  shieldBack.position.set(0, 0.18, 0);
+  shieldBack.position.set(0, 0.19, -1.56);
 
-  const shieldGem = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.09, 6), barMat);
+  const shieldGem = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.09, 6), barMat);
   shieldGem.rotation.x = Math.PI / 2;
-  shieldGem.position.set(0, 0.18, 0);
+  shieldGem.position.set(0, 0.19, -1.56);
 
-  g.add(basePlate, colorBar, shieldBack, shieldGem);
+  // Sleek miniature car-silhouette crown on top of the inner bar matching buyer's color
+  const miniCarChassis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.15), barMat);
+  miniCarChassis.position.set(0, 0.36, -1.56);
+  const miniCarRoof = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.06, 0.13), goldMat);
+  miniCarRoof.position.set(-0.01, 0.415, -1.56);
+
+  g.add(basePlate, colorBar, shieldBack, shieldGem, miniCarChassis, miniCarRoof);
 
   if (isMortgaged) {
     const lockMat = new THREE.MeshStandardMaterial({
@@ -1049,16 +1264,17 @@ function buildOwnershipMarkerMesh(ownerColor: string, isMortgaged: boolean): THR
       emissiveIntensity: 0.45,
       roughness: 0.3,
     });
-    const slash = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.055, 0.11), lockMat);
-    slash.position.set(0, 0.18, 0);
+    const slash = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.11), lockMat);
+    slash.position.set(0, 0.19, -1.56);
     slash.rotation.z = Math.PI / 6;
     g.add(slash);
   }
 
   g.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) {
-      o.castShadow = true;
-      o.receiveShadow = true;
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m !== tintOverlay) {
+      m.castShadow = true;
+      m.receiveShadow = true;
     }
   });
   return g;
@@ -1103,27 +1319,28 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
     stateRef.current = state;
     onTileClickRef.current = onTileClick;
 
-    const spawnTileBurst = (tileId: number, effect: BoardEffectType) => {
+    const spawnTileBurst = (tileId: number, effect: BoardEffectType, accentColor?: string) => {
       const scene = sceneRef.current;
       if (!scene) return;
       const origin = getTileWorldPosition(tileId);
+      const customHex = accentColor ? new THREE.Color(accentColor).getHex() : null;
 
-      // Expanding ring wave on the tile
+      // Expanding ring wave on the tile (color-matched to buyer's car when purchasing!)
       const ringColor =
         effect === 'jail'
           ? 0xef4444
           : effect === 'buy'
-          ? 0x22c55e
+          ? (customHex ?? 0x22c55e)
           : effect === 'victory'
           ? 0xfacc15
           : 0xfde047;
 
-      const waveGeo = new THREE.RingGeometry(0.35, 0.52, 28);
+      const waveGeo = new THREE.RingGeometry(0.35, 0.56, 28);
       const waveMat = new THREE.MeshBasicMaterial({
         color: ringColor,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
       });
       const wave = new THREE.Mesh(waveGeo, waveMat);
       wave.rotation.x = -Math.PI / 2;
@@ -1133,17 +1350,17 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         mesh: wave,
         life: 0,
         maxLife: 0.65,
-        maxScale: effect === 'jackpot' || effect === 'victory' ? 4.5 : 2.6,
+        maxScale: effect === 'jackpot' || effect === 'victory' ? 4.5 : 2.8,
       });
 
       // 3D particles (coins, confetti, sparkles)
       const count =
-        effect === 'victory' ? 48 : effect === 'jackpot' ? 28 : effect === 'buy' ? 18 : 12;
+        effect === 'victory' ? 48 : effect === 'jackpot' ? 28 : effect === 'buy' ? 22 : 12;
       const palette =
         effect === 'jail'
           ? [0xef4444, 0xf97316, 0x3b82f6]
           : effect === 'buy'
-          ? [0x22c55e, 0xfacc15, 0xffffff]
+          ? [customHex ?? 0x22c55e, 0xfacc15, 0xffffff]
           : effect === 'victory'
           ? [0xfacc15, 0x22c55e, 0xdc2626, 0x38bdf8, 0xf472b6]
           : [0xfacc15, 0xfde047, 0x4ade80];
@@ -1323,6 +1540,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
               0.28,
               finalTarget.z + Math.sin(angle) * radius
             );
+            mesh.rotation.y = getTileTravelRotation(finalTilePos);
             mesh.scale.set(1, 1, 1);
           }
           isMovingAnimRef.current = false;
@@ -1369,6 +1587,9 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
 
           const startX = mesh.position.x;
           const startZ = mesh.position.z;
+          const startRot = mesh.rotation.y;
+          const targetRot = getTileTravelRotation(currentPos);
+          const rotDelta = ((targetRot - startRot + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
           const hopStart = performance.now();
           const hopDur = 140;
 
@@ -1382,6 +1603,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
             mesh.position.x = THREE.MathUtils.lerp(startX, destX, t);
             mesh.position.z = THREE.MathUtils.lerp(startZ, destZ, t);
             mesh.position.y = 0.28 + Math.sin(t * Math.PI) * 0.85;
+            mesh.rotation.y = startRot + rotDelta * t;
             // Subtle squash & stretch feel
             const stretch = 1 + Math.sin(t * Math.PI) * 0.14;
             mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
@@ -1390,6 +1612,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
               requestAnimationFrame(stepAnim);
             } else {
               mesh.position.set(destX, 0.28, destZ);
+              mesh.rotation.y = targetRot;
               mesh.scale.set(1, 1, 1);
               if (done < absSteps) {
                 hopOnce();
@@ -1442,8 +1665,8 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         }
       },
 
-      triggerTileEffect(tileId: number, effect: BoardEffectType) {
-        spawnTileBurst(tileId, effect);
+      triggerTileEffect(tileId: number, effect: BoardEffectType, accentColor?: string) {
+        spawnTileBurst(tileId, effect, accentColor);
       },
     }));
 
@@ -2031,12 +2254,13 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           0.28,
           pos.z + Math.sin(angle) * radius
         );
+        mesh.rotation.y = getTileTravelRotation(p.position);
         scene.add(mesh);
         pawnMeshesRef.current[p.id] = mesh;
       });
     }, [state.players, state.started]);
 
-    // Sync Houses, Hotels & Ownership Markers (with pop-in animation for newly built structures)
+    // Sync Houses, Hotels & Color-Matched Property Ownership Frames (with pop-in animation)
     useEffect(() => {
       const scene = sceneRef.current;
       if (!scene) return;
@@ -2068,20 +2292,20 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
 
         const isMortgaged = !!state.mortgaged[tid];
 
-        // Ownership Territory Bar & Crest along the inner tile rim (cleanly clear of street text & houses)
+        // Full-Tile Owner-Color Territory Frame, Tint Carpet & Crest matching the owner's car color
         const marker = buildOwnershipMarkerMesh(owner.color, isMortgaged);
-        marker.position.set(basePos.x + dir.x * 1.60, 0.275, basePos.z + dir.z * 1.60);
+        marker.position.set(basePos.x, 0.275, basePos.z);
         marker.rotation.y = tileRotY;
         scene.add(marker);
         buildingObjsRef.current.push(marker);
 
-        // Houses (1..4) or Hotel (5) neatly seated inside the tile's color strip
+        // Houses (1..4) or Hotel (5) neatly seated inside the tile's color strip with owner-color plinth
         const hCount = state.houses[tid] || 0;
         const prevCount = prevHousesRef.current[tid] || 0;
         const newlyBuilt = hCount > prevCount;
 
         if (hCount === 5) {
-          const hotel = buildHotelMesh();
+          const hotel = buildHotelMesh(owner.color);
           hotel.position.set(basePos.x + dir.x * 1.21, 0.275, basePos.z + dir.z * 1.21);
           hotel.rotation.y = tileRotY;
 
@@ -2100,7 +2324,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           buildingObjsRef.current.push(hotel);
         } else if (hCount > 0) {
           for (let i = 0; i < hCount; i++) {
-            const house = buildHouseMesh();
+            const house = buildHouseMesh(owner.color);
             const spread = (i - (hCount - 1) / 2) * 0.44;
             const px =
               tid < 10 || (tid > 20 && tid < 30)

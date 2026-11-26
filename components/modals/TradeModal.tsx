@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { BOARD_TILES, GameState, TOKEN_LIST, TradeOffer } from '@/lib/boardData';
+import { BOARD_TILES, GameState, TradeOffer, getTokenMeta } from '@/lib/boardData';
 import { Language, getTileShort } from '@/lib/i18n';
 
 interface TradeModalProps {
@@ -88,7 +88,7 @@ export default function TradeModal({
   // Incoming proposal popup has highest priority
   if (incomingTrade) {
     const fromPlayer = state.players.find((p) => p.id === incomingTrade.fromId);
-    const fromToken = TOKEN_LIST.find((t) => t.id === fromPlayer?.token);
+    const fromToken = getTokenMeta(fromPlayer?.token);
     const myMoney = me?.money || 0;
     const canAfford = myMoney >= incomingTrade.reqCash;
     const ownsRequested = incomingTrade.reqProps.every(
@@ -323,7 +323,7 @@ export default function TradeModal({
                 </div>
                 <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto pb-1">
                   {otherPlayers.map((p) => {
-                    const tok = TOKEN_LIST.find((t) => t.id === p.token);
+                    const tok = getTokenMeta(p.token);
                     const pPropCount = Object.entries(state.propertyOwners).filter(
                       ([, oid]) => oid === p.id
                     ).length;

@@ -18,6 +18,7 @@ import {
   PLAYER_PALETTE,
   TOKEN_LIST,
   BOT_NAMES,
+  getTokenMeta,
   Card,
   GameState,
   HouseRules,
@@ -55,8 +56,8 @@ const INITIAL_PLAYERS: Player[] = [
   {
     id: 'local-host',
     name: 'কোটিপতি বস',
-    color: '#dc2626',
-    token: 'tophat',
+    color: PLAYER_PALETTE[0],
+    token: 'sports',
     money: 1000,
     position: 0,
     isBot: false,
@@ -68,7 +69,7 @@ const INITIAL_PLAYERS: Player[] = [
   {
     id: 'bot-1',
     name: 'জমিদার কাশেম',
-    color: '#2563eb',
+    color: PLAYER_PALETTE[1],
     token: 'car',
     money: 1000,
     position: 0,
@@ -172,7 +173,8 @@ export default function GameClient() {
   const [guestSynced, setGuestSynced] = useState<boolean>(false);
   const [reconnectSeed, setReconnectSeed] = useState<number>(0);
   const [draftName, setDraftName] = useState<string>('কোটিপতি বস');
-  const [draftToken, setDraftToken] = useState<PlayerTokenType>('tophat');
+  const [draftToken, setDraftToken] = useState<PlayerTokenType>('sports');
+  const [draftColor, setDraftColor] = useState<string>(PLAYER_PALETTE[0]);
   const [isLocalhostOrigin, setIsLocalhostOrigin] = useState<boolean>(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetType>('classic');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -289,9 +291,10 @@ export default function GameClient() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mqttClientRef = useRef<any>(null);
   const guestSyncedRef = useRef<boolean>(false);
-  const profileRef = useRef<{ name: string; token: PlayerTokenType }>({
+  const profileRef = useRef<{ name: string; token: PlayerTokenType; color?: string }>({
     name: 'কোটিপতি বস',
-    token: 'tophat',
+    token: 'sports',
+    color: PLAYER_PALETTE[0],
   });
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
 
@@ -388,8 +391,8 @@ export default function GameClient() {
         id: bubbleKeyRef.current++,
         senderId: senderPlayer?.id || senderId,
         senderName: senderPlayer?.name || senderName,
-        senderColor: senderPlayer?.color || '#15803d',
-        senderToken: senderPlayer?.token || 'tophat',
+        senderColor: senderPlayer?.color || PLAYER_PALETTE[0],
+        senderToken: senderPlayer?.token || 'sports',
         text,
         time,
       };
@@ -1275,7 +1278,7 @@ export default function GameClient() {
     if (!tile.price || curState.propertyOwners[tile.id] || player.money < tile.price) return;
 
     soundEngine.playViral('buy');
-    canvasRef.current?.triggerTileEffect(tile.id, 'buy');
+    canvasRef.current?.triggerTileEffect(tile.id, 'buy', player.color);
     triggerPlayerBubble(player.id, `🏛️ ${tile.short} নিয়ে নিলাম!`, 'sfx');
     addLog(`🏛️ ${player.name} ৳${tile.price} দিয়ে ${tile.name} কিনে নিলেন!`);
 
@@ -1376,7 +1379,7 @@ export default function GameClient() {
           const winnerPlayer = s.players.find((p) => p.id === currentLeader);
           if (winnerPlayer && winnerPlayer.money >= currentBid) {
             soundEngine.playViral('buy');
-            canvasRef.current?.triggerTileEffect(tileId, 'buy');
+            canvasRef.current?.triggerTileEffect(tileId, 'buy', winnerPlayer.color);
             addLog(`🔨 নিলামে জয়ী! ${winnerPlayer.name} ৳${currentBid} দিয়ে ${tile.name} কিনলেন!`);
             const updatedPlayers = s.players.map((p) =>
               p.id === winnerPlayer.id ? { ...p, money: p.money - currentBid } : p
@@ -1663,13 +1666,24 @@ export default function GameClient() {
     } else if (action.type === 'BID') {
       handlePlaceBid(action.amount, action.playerId);
     } else if (action.type === 'UPDATE_PROFILE') {
+      const takenColors = new Set(
+        curState.players.filter((p) => p.id !== action.id).map((p) => p.color.toLowerCase())
+      );
       syncAuthoritativeState({
         ...curState,
-        players: curState.players.map((p) =>
-          p.id === action.id
-            ? { ...p, name: action.name || 'বন্ধু খেলোয়াড়', token: action.token || p.token }
-            : p
-        ),
+        players: curState.players.map((p) => {
+          if (p.id !== action.id) return p;
+          const requestedColor =
+            typeof action.color === 'string' && !takenColors.has(action.color.toLowerCase())
+              ? action.color
+              : p.color;
+          return {
+            ...p,
+            name: action.name || 'বন্ধু খেলোয়াড়',
+            token: action.token || p.token,
+            color: requestedColor,
+          };
+        }),
       });
     } else if (action.type === 'TRADE_OFFER') {
       const target = curState.players.find((p) => p.id === action.trade.toId);
@@ -1715,12 +1729,23 @@ export default function GameClient() {
       const cleanName = (msg.name || '').toString().trim() || 'বন্ধু খেলোয়াড়';
       const existing = curState.players.find((p) => p.id === msg.id);
       if (existing) {
+        const takenColors = new Set(
+          curState.players.filter((p) => p.id !== msg.id).map((p) => p.color.toLowerCase())
+        );
+        const wantedColor =
+          typeof msg.color === 'string' && !takenColors.has(msg.color.toLowerCase())
+            ? msg.color
+            : existing.color;
         const updatedState =
-          existing.name !== cleanName || (msg.token && existing.token !== msg.token)
+          existing.name !== cleanName ||
+          (msg.token && existing.token !== msg.token) ||
+          wantedColor !== existing.color
             ? {
                 ...curState,
                 players: curState.players.map((p) =>
-                  p.id === msg.id ? { ...p, name: cleanName, token: msg.token || p.token } : p
+                  p.id === msg.id
+                    ? { ...p, name: cleanName, token: msg.token || p.token, color: wantedColor }
+                    : p
                 ),
               }
             : curState;
@@ -1780,10 +1805,12 @@ export default function GameClient() {
         } catch {}
         postRoomRelay({ room: roomCodeRef.current, kind: 'HOST_EVENT', msg: rej });
       } else {
-        const usedColors = new Set(curState.players.map((p) => p.color));
+        const usedColors = new Set(curState.players.map((p) => p.color.toLowerCase()));
         const usedTokens = new Set(curState.players.map((p) => p.token));
         const nextColor =
-          PLAYER_PALETTE.find((c) => !usedColors.has(c)) ||
+          (typeof msg.color === 'string' && !usedColors.has(msg.color.toLowerCase())
+            ? msg.color
+            : PLAYER_PALETTE.find((c) => !usedColors.has(c.toLowerCase()))) ||
           PLAYER_PALETTE[curState.players.length % PLAYER_PALETTE.length];
         const nextToken =
           TOKEN_LIST.find((t) => !usedTokens.has(t.id))?.id ||
@@ -1964,23 +1991,27 @@ export default function GameClient() {
       setGuestSynced(false);
       let initialName = 'বন্ধু খেলোয়াড়';
       let initialToken: PlayerTokenType = 'car';
+      let initialColor: string | undefined;
       try {
         const savedProf = sessionStorage.getItem(`bn_mono_profile_${code}`);
         if (savedProf) {
           const parsed = JSON.parse(savedProf);
           if (parsed?.name) initialName = parsed.name;
           if (parsed?.token) initialToken = parsed.token;
+          if (parsed?.color) initialColor = parsed.color;
         }
       } catch {}
-      profileRef.current = { name: initialName, token: initialToken };
+      profileRef.current = { name: initialName, token: initialToken, color: initialColor };
       setDraftName(initialName);
       setDraftToken(initialToken);
+      if (initialColor) setDraftColor(initialColor);
       setNetStatus('connecting');
       setNetMessage(`রুম ${code}-এ সংযোগ হচ্ছে...`);
     } else {
-      profileRef.current = { name: 'কোটিপতি বস', token: 'tophat' };
+      profileRef.current = { name: 'কোটিপতি বস', token: 'sports', color: PLAYER_PALETTE[0] };
       setDraftName('কোটিপতি বস');
-      setDraftToken('tophat');
+      setDraftToken('sports');
+      setDraftColor(PLAYER_PALETTE[0]);
       setNetStatus('connecting');
       setNetMessage('অনলাইন রুম চালু হচ্ছে...');
     }
@@ -2072,6 +2103,7 @@ export default function GameClient() {
             id: myId,
             name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
             token: prof.token || 'car',
+            color: prof.color,
           },
         });
       };
@@ -2246,6 +2278,7 @@ export default function GameClient() {
                 id: myId,
                 name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
                 token: prof.token || 'car',
+                color: prof.color,
                 senderId: myId,
                 __fromHost: false,
               };
@@ -2331,6 +2364,7 @@ export default function GameClient() {
                 id: myId,
                 name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
                 token: prof.token || 'car',
+                color: prof.color,
               });
             } catch {}
           };
@@ -2545,18 +2579,23 @@ export default function GameClient() {
   }, [reconnectSeed]);
 
   // Lobby Handlers
-  const handleUpdateProfile = (name: string, token: PlayerTokenType) => {
+  const handleUpdateProfile = (name: string, token: PlayerTokenType, color?: string) => {
+    const nextColor = color || draftColor;
     setDraftName(name);
     setDraftToken(token);
-    profileRef.current = { name, token };
+    if (color) setDraftColor(color);
+    profileRef.current = { name, token, color: nextColor };
     try {
-      sessionStorage.setItem(`bn_mono_profile_${roomCode}`, JSON.stringify({ name, token }));
+      sessionStorage.setItem(
+        `bn_mono_profile_${roomCode}`,
+        JSON.stringify({ name, token, color: nextColor })
+      );
     } catch {}
 
     const next = {
       ...state,
       players: state.players.map((p) =>
-        p.id === localPlayerId ? { ...p, name, token } : p
+        p.id === localPlayerId ? { ...p, name, token, color: color || p.color } : p
       ),
     };
     if (isHost) {
@@ -2565,7 +2604,13 @@ export default function GameClient() {
       setState(next);
       broadcastToPeers({
         type: 'ACTION',
-        action: { type: 'UPDATE_PROFILE', id: localPlayerId, name: name.trim() || 'বন্ধু খেলোয়াড়', token },
+        action: {
+          type: 'UPDATE_PROFILE',
+          id: localPlayerId,
+          name: name.trim() || 'বন্ধু খেলোয়াড়',
+          token,
+          color,
+        },
       });
     }
   };
@@ -2622,13 +2667,13 @@ export default function GameClient() {
   const handleAddBot = () => {
     if (!isHost || state.players.length >= 6) return;
     const usedNames = new Set(state.players.map((p) => p.name));
-    const usedColors = new Set(state.players.map((p) => p.color));
+    const usedColors = new Set(state.players.map((p) => p.color.toLowerCase()));
     const usedTokens = new Set(state.players.map((p) => p.token));
 
     const botName =
       BOT_NAMES.find((n) => !usedNames.has(n)) || `বট-${state.players.length + 1}`;
     const botColor =
-      PLAYER_PALETTE.find((c) => !usedColors.has(c)) ||
+      PLAYER_PALETTE.find((c) => !usedColors.has(c.toLowerCase())) ||
       PLAYER_PALETTE[state.players.length % PLAYER_PALETTE.length];
     const botToken =
       TOKEN_LIST.find((t) => !usedTokens.has(t.id))?.id ||
@@ -3138,11 +3183,26 @@ export default function GameClient() {
             {curPlayer.money >= curTile.price && (
               <button
                 onClick={onBuyClicked}
-                className={`retro-btn bg-[#15803d] hover:bg-[#16a34a] text-white font-black px-2.5 py-1.5 text-xs ${wCls}`}
+                className={`retro-btn ${
+                  curPlayer.color.toLowerCase() === '#eab308' ? 'text-[#051c0c]' : 'text-white'
+                } font-black px-2.5 py-1.5 text-xs flex items-center justify-center gap-1.5 border border-black/25 brightness-105 hover:brightness-115 shadow-lg ${wCls}`}
+                style={{
+                  backgroundColor: curPlayer.color,
+                  boxShadow: `0 0 14px ${curPlayer.color}70`,
+                }}
               >
-                {lang === 'en'
-                  ? `Buy: ${getTileShort(curTile, lang)} (৳${curTile.price})`
-                  : `কিনুন: ${curTile.short} (৳${curTile.price})`}
+                <span
+                  className={`inline-flex items-center justify-center ${
+                    curPlayer.color.toLowerCase() === '#eab308' ? 'bg-black/15' : 'bg-black/25'
+                  } rounded px-1 py-0.2 text-xs`}
+                >
+                  {getTokenMeta(curPlayer.token).icon}
+                </span>
+                <span className="truncate">
+                  {lang === 'en'
+                    ? `Buy: ${getTileShort(curTile, lang)} (৳${curTile.price})`
+                    : `কিনুন: ${curTile.short} (৳${curTile.price})`}
+                </span>
               </button>
             )}
             <button
@@ -3249,7 +3309,7 @@ export default function GameClient() {
               </div>
             ) : (
               chatMessages.map((m) => {
-                const tok = TOKEN_LIST.find((t) => t.id === m.senderToken);
+                const tok = getTokenMeta(m.senderToken);
                 return (
                   <div
                     key={m.id}
@@ -3259,7 +3319,7 @@ export default function GameClient() {
                       className="w-6 h-6 flex items-center justify-center border border-black text-sm flex-shrink-0"
                       style={{ backgroundColor: m.senderColor }}
                     >
-                      {tok?.icon || '👤'}
+                      {tok.icon}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -3361,7 +3421,7 @@ export default function GameClient() {
       Math.min(100, Math.round((Math.max(0, netWorth) / maxNetWorth) * 100))
     );
     const posTile = BOARD_TILES[p.position];
-    const tokenObj = TOKEN_LIST.find((t) => t.id === p.token);
+    const tokenObj = getTokenMeta(p.token);
     const deltaInfo = cashDeltas[p.id];
     const bubbleInfo = playerBubbles[p.id];
     const hasIncomingFromThis = incomingTrade?.fromId === p.id;
@@ -3391,7 +3451,7 @@ export default function GameClient() {
             style={{ backgroundColor: p.color }}
             title={`${p.name} (${getTokenLabel(p.token, lang)})${p.inJail ? (lang === 'en' ? ' • In Jail' : ' • জেলে বন্দি') : ''}`}
           >
-            <span>{tokenObj?.icon || '👤'}</span>
+            <span>{tokenObj.icon}</span>
           </div>
 
           <div className="min-w-0 flex-1 leading-tight">
@@ -3578,6 +3638,7 @@ export default function GameClient() {
         localPlayer={localPlayer}
         draftName={draftName}
         draftToken={draftToken}
+        draftColor={draftColor}
         netStatus={netStatus}
         netMessage={netMessage}
         guestSynced={guestSynced}
@@ -3912,7 +3973,7 @@ export default function GameClient() {
               <div className="flex flex-wrap gap-1 pointer-events-none">
                 {activeSpeakers.slice(0, 2).map((sp) => {
                   const b = playerBubbles[sp.id];
-                  const tok = TOKEN_LIST.find((t) => t.id === sp.token);
+                  const tok = getTokenMeta(sp.token);
                   return (
                     <div
                       key={b.key}
@@ -3926,7 +3987,7 @@ export default function GameClient() {
                         className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] flex-shrink-0"
                         style={{ backgroundColor: sp.color }}
                       >
-                        {tok?.icon || '👤'}
+                        {tok.icon}
                       </span>
                       <span className="font-black text-rose-800 flex-shrink-0">{sp.name}:</span>
                       <span className="truncate font-bengali">{b.text}</span>

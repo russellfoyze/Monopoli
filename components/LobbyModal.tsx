@@ -1,7 +1,17 @@
 'use client';
 
 import React, { useState } from 'react';
-import { BOT_NAMES, GameState, HouseRules, Player, PlayerTokenType, TOKEN_LIST } from '@/lib/boardData';
+import {
+  BOT_NAMES,
+  GameState,
+  HouseRules,
+  PLAYER_PALETTE,
+  Player,
+  PlayerTokenType,
+  TOKEN_LIST,
+  getTokenMeta,
+  normalizeCarToken,
+} from '@/lib/boardData';
 import { Language, getBotName, getTokenLabel } from '@/lib/i18n';
 
 export type NetStatusType = 'connecting' | 'connected' | 'reconnecting' | 'error';
@@ -14,6 +24,7 @@ interface LobbyModalProps {
   localPlayer: Player | undefined;
   draftName: string;
   draftToken: PlayerTokenType;
+  draftColor?: string;
   netStatus: NetStatusType;
   netMessage: string;
   guestSynced: boolean;
@@ -21,7 +32,7 @@ interface LobbyModalProps {
   isLocalhost?: boolean;
   lang?: Language;
   onToggleLang?: () => void;
-  onUpdateProfile: (name: string, token: PlayerTokenType) => void;
+  onUpdateProfile: (name: string, token: PlayerTokenType, color?: string) => void;
   onAddBot: () => void;
   onRemovePlayer: (playerId: string) => void;
   onUpdateRules: (rules: Partial<HouseRules>) => void;
@@ -40,6 +51,7 @@ export default function LobbyModal({
   localPlayer,
   draftName,
   draftToken,
+  draftColor = PLAYER_PALETTE[0],
   netStatus,
   netMessage,
   guestSynced,
@@ -61,7 +73,8 @@ export default function LobbyModal({
 
   if (!isOpen) return null;
 
-  const selectedToken = localPlayer?.token || draftToken || 'tophat';
+  const selectedToken = normalizeCarToken(localPlayer?.token || draftToken || 'sports');
+  const selectedColor = localPlayer?.color || draftColor || PLAYER_PALETTE[0];
   const displayedName = localPlayer ? localPlayer.name : draftName;
   const showGuestWaiting = !isHost && !guestSynced;
 
@@ -164,7 +177,7 @@ export default function LobbyModal({
             <div className="retro-panel-card p-3 sm:p-4">
               <div className="flex items-center justify-between border-b border-emerald-900/15 pb-1.5 mb-2.5">
                 <h2 className="text-xs font-black uppercase tracking-wider text-emerald-900">
-                  {lang === 'en' ? '👤 Your Profile & 3D Token' : '👤 আপনার প্রোফাইল ও ৩ডি গুটি'}
+                  {lang === 'en' ? '🚗 Your Profile & 3D Car' : '🚗 আপনার প্রোফাইল ও ৩ডি গাড়ি'}
                 </h2>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-900/10 text-emerald-800">
                   {isHost
@@ -181,7 +194,7 @@ export default function LobbyModal({
                   type="text"
                   value={displayedName}
                   maxLength={16}
-                  onChange={(e) => onUpdateProfile(e.target.value, selectedToken)}
+                  onChange={(e) => onUpdateProfile(e.target.value, selectedToken, selectedColor)}
                   className="w-full retro-inset-light px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
                   placeholder={
                     isHost
@@ -191,9 +204,75 @@ export default function LobbyModal({
                 />
               </div>
 
+              {/* Car Paint Color Selector (Matches Purchased Properties on the Board!) */}
+              <div className="mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+                  <label className="text-[11px] font-bold text-emerald-900">
+                    {lang === 'en'
+                      ? '🎨 Car & Property Color'
+                      : '🎨 গাড়ি ও কেনা জমির রং'}
+                  </label>
+                  <span className="text-[10px] font-semibold text-emerald-800/75">
+                    {lang === 'en'
+                      ? 'Bought properties match this color'
+                      : 'কেনা জমির বর্ডার এই রঙের হবে'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {PLAYER_PALETTE.map((col) => {
+                    const isSelected = selectedColor.toLowerCase() === col.toLowerCase();
+                    const takenByOther = state.players.some(
+                      (p) =>
+                        p.id !== localPlayer?.id &&
+                        p.color.toLowerCase() === col.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={col}
+                        type="button"
+                        disabled={takenByOther}
+                        onClick={() =>
+                          onUpdateProfile(
+                            displayedName ||
+                              (isHost
+                                ? lang === 'en'
+                                  ? 'Tycoon Boss'
+                                  : 'কোটিপতি বস'
+                                : lang === 'en'
+                                ? 'Friend Player'
+                                : 'বন্ধু খেলোয়াড়'),
+                            selectedToken,
+                            col
+                          )
+                        }
+                        title={
+                          takenByOther
+                            ? lang === 'en'
+                              ? 'Used by another player'
+                              : 'অন্য খেলোয়াড় ব্যবহার করছেন'
+                            : col
+                        }
+                        className={`w-8 h-8 rounded-full border-2 flex items-center justify-center text-xs font-black transition ${
+                          isSelected
+                            ? `ring-2 ring-amber-400 ring-offset-2 border-white scale-110 shadow-md ${
+                                col.toLowerCase() === '#eab308' ? 'text-[#051c0c]' : 'text-white'
+                              }`
+                            : takenByOther
+                            ? 'opacity-30 cursor-not-allowed border-black/30'
+                            : 'border-white/80 hover:scale-105 shadow-sm'
+                        }`}
+                        style={{ backgroundColor: col }}
+                      >
+                        {isSelected ? '✓' : takenByOther ? '•' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="text-[11px] font-bold text-emerald-900 block mb-1.5">
-                  {lang === 'en' ? 'Choose Your 3D Token' : 'আপনার পছন্দের ৩ডি গুটি বেছে নিন'}
+                  {lang === 'en' ? 'Choose Your 3D Car Model' : 'আপনার পছন্দের ৩ডি গাড়ির মডেল বেছে নিন'}
                 </label>
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                   {TOKEN_LIST.map((t) => {
@@ -206,14 +285,20 @@ export default function LobbyModal({
                         onClick={() =>
                           onUpdateProfile(
                             displayedName || (isHost ? (lang === 'en' ? 'Tycoon Boss' : 'কোটিপতি বস') : (lang === 'en' ? 'Friend Player' : 'বন্ধু খেলোয়াড়')),
-                            t.id
+                            t.id,
+                            selectedColor
                           )
                         }
                         className={`flex flex-col items-center justify-center gap-0.5 p-2 rounded-xl border transition ${
                           active
-                            ? 'bg-emerald-700 text-white border-emerald-900 shadow-md ring-2 ring-amber-400'
+                            ? `${
+                                selectedColor.toLowerCase() === '#eab308'
+                                  ? 'text-[#051c0c]'
+                                  : 'text-white'
+                              } border-black/40 shadow-md ring-2 ring-amber-400`
                             : 'bg-white/80 hover:bg-emerald-50 text-emerald-950 border-emerald-900/20'
                         }`}
+                        style={active ? { backgroundColor: selectedColor } : undefined}
                       >
                         <span className="text-xl leading-none">{t.icon}</span>
                         <span className="text-[10px] font-bold truncate max-w-full">
@@ -310,7 +395,7 @@ export default function LobbyModal({
               ) : (
                 <div className="space-y-1.5 flex-1">
                   {state.players.map((p) => {
-                    const tokenObj = TOKEN_LIST.find((t) => t.id === p.token);
+                    const tokenObj = getTokenMeta(p.token);
                     const botIdx = BOT_NAMES.indexOf(p.name);
                     const pDisplayName = botIdx >= 0 ? getBotName(botIdx, lang) : p.name;
                     return (
@@ -323,7 +408,7 @@ export default function LobbyModal({
                             className="w-7 h-7 rounded-lg flex items-center justify-center text-sm border border-black/20 flex-shrink-0 shadow-sm"
                             style={{ backgroundColor: p.color }}
                           >
-                            {tokenObj?.icon || '🎩'}
+                            {tokenObj.icon}
                           </span>
                           <span className="text-xs sm:text-sm font-black text-[#06180c] truncate">
                             {pDisplayName}

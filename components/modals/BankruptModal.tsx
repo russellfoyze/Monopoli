@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Player, TOKEN_LIST } from '@/lib/boardData';
+import { Player, getTokenMeta } from '@/lib/boardData';
 import { Language } from '@/lib/i18n';
 
 interface BankruptModalProps {
@@ -23,7 +23,7 @@ export default function BankruptModal({
 }: BankruptModalProps) {
   if (!isOpen || !player) return null;
 
-  const tok = TOKEN_LIST.find((t) => t.id === player.token);
+  const tok = getTokenMeta(player.token);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#041007]/85 backdrop-blur-md p-3 sm:p-4">
