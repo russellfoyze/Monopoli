@@ -277,8 +277,21 @@ export default function GameClient() {
   isHostRef.current = isHost;
   const localPlayerIdRef = useRef<string>(localPlayerId);
   localPlayerIdRef.current = localPlayerId;
+  const roomCodeRef = useRef<string>(roomCode);
+  roomCodeRef.current = roomCode;
+  const relaySeqRef = useRef<number>(0);
   const logsRef = useRef<string[]>(logs);
   logsRef.current = logs;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const postRoomRelay = useCallback((payload: Record<string, any>) => {
+    if (typeof window === 'undefined') return;
+    fetch('/api/room', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  }, []);
 
   const setAnimLock = useCallback((locked: boolean) => {
     isAnimatingRef.current = locked;
@@ -471,7 +484,7 @@ export default function GameClient() {
     return () => timers.forEach(clearTimeout);
   }, [victoryWinnerId]);
 
-  // PeerJS + BroadcastChannel Broadcast Helper
+  // PeerJS + BroadcastChannel + HTTP Relay Broadcast Helper
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const broadcastToPeers = useCallback((msg: any) => {
     const withMid = msg && typeof msg === 'object' && !msg.mid
@@ -489,6 +502,11 @@ export default function GameClient() {
       try {
         bcRef.current?.postMessage({ ...withMid, __fromHost: true });
       } catch {}
+      postRoomRelay({
+        room: roomCodeRef.current,
+        kind: 'HOST_EVENT',
+        msg: withMid,
+      });
     } else {
       if (hostConnRef.current && hostConnRef.current.open) {
         try {
@@ -499,8 +517,14 @@ export default function GameClient() {
       try {
         bcRef.current?.postMessage({ ...withMid, __fromHost: false });
       } catch {}
+      postRoomRelay({
+        room: roomCodeRef.current,
+        kind: 'GUEST_MSG',
+        mid: withMid.mid,
+        msg: withMid,
+      });
     }
-  }, []);
+  }, [postRoomRelay]);
   broadcastToPeersRef.current = broadcastToPeers;
 
   // Authoritative State Sync from Host
@@ -519,8 +543,14 @@ export default function GameClient() {
       try {
         bcRef.current?.postMessage({ ...payload, __fromHost: true });
       } catch {}
+      postRoomRelay({
+        room: roomCodeRef.current,
+        kind: 'HOST_SYNC',
+        state: nextState,
+        logs: logsRef.current.slice(0, 25),
+      });
     }
-  }, []);
+  }, [postRoomRelay]);
 
   // Resolve any other bots who fell into negative money (e.g. from COLLECT_ALL card)
   const resolveSideBotDebts = useCallback(
@@ -1557,11 +1587,11 @@ export default function GameClient() {
           try {
             conn.send(rej);
           } catch {}
-        } else {
-          try {
-            bcRef.current?.postMessage({ ...rej, __fromHost: true });
-          } catch {}
         }
+        try {
+          bcRef.current?.postMessage({ ...rej, __fromHost: true });
+        } catch {}
+        postRoomRelay({ room: roomCodeRef.current, kind: 'HOST_EVENT', msg: rej });
       } else if (curState.players.length >= 6) {
         const rej = {
           type: 'JOIN_ERROR',
@@ -1572,11 +1602,11 @@ export default function GameClient() {
           try {
             conn.send(rej);
           } catch {}
-        } else {
-          try {
-            bcRef.current?.postMessage({ ...rej, __fromHost: true });
-          } catch {}
         }
+        try {
+          bcRef.current?.postMessage({ ...rej, __fromHost: true });
+        } catch {}
+        postRoomRelay({ room: roomCodeRef.current, kind: 'HOST_EVENT', msg: rej });
       } else {
         const usedColors = new Set(curState.players.map((p) => p.color));
         const usedTokens = new Set(curState.players.map((p) => p.token));
@@ -1729,6 +1759,9 @@ export default function GameClient() {
       } catch {}
     }
 
+    isHostRef.current = host;
+    roomCodeRef.current = code;
+    localPlayerIdRef.current = myId;
     setIsHost(host);
     setRoomCode(code);
     setLocalPlayerId(myId);
@@ -1779,6 +1812,113 @@ export default function GameClient() {
       }
     } catch {}
 
+    let hostRelayTimer: NodeJS.Timeout | null = null;
+    let guestRelayTimer: NodeJS.Timeout | null = null;
+    let hostPollBusy = false;
+    let guestPollBusy = false;
+    let lastGuestRelayJoin = 0;
+
+    if (host) {
+      postRoomRelay({
+        room: code,
+        kind: 'HOST_SYNC',
+        state: stateRef.current,
+        logs: logsRef.current.slice(0, 25),
+      });
+      hostRelayTimer = setInterval(async () => {
+        if (unmounted || hostPollBusy) return;
+        hostPollBusy = true;
+        try {
+          const res = await fetch(`/api/room?room=${encodeURIComponent(code)}&role=host`, {
+            cache: 'no-store',
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data?.inbox)) {
+              for (const item of data.inbox) {
+                if (item?.msg) handlePeerDataRef.current(item.msg);
+              }
+            }
+          }
+        } catch {}
+        hostPollBusy = false;
+      }, 900);
+    } else {
+      relaySeqRef.current = 0;
+      const sendRelayJoin = () => {
+        const prof = profileRef.current;
+        const mid = `rjoin-${myId}-${Date.now().toString(36)}`;
+        lastGuestRelayJoin = Date.now();
+        postRoomRelay({
+          room: code,
+          kind: 'GUEST_MSG',
+          mid,
+          msg: {
+            type: 'JOIN',
+            mid,
+            id: myId,
+            name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
+            token: prof.token || 'car',
+          },
+        });
+      };
+      sendRelayJoin();
+
+      guestRelayTimer = setInterval(async () => {
+        if (unmounted || guestPollBusy) return;
+        if (hostConnRef.current && hostConnRef.current.open && guestSyncedRef.current) return;
+        guestPollBusy = true;
+        try {
+          if (!guestSyncedRef.current && Date.now() - lastGuestRelayJoin > 1800) {
+            sendRelayJoin();
+          }
+          const res = await fetch(
+            `/api/room?room=${encodeURIComponent(code)}&role=guest&after=${relaySeqRef.current}`,
+            { cache: 'no-store' }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data?.events)) {
+              for (const ev of data.events) {
+                if (ev?.msg && (!ev.seq || ev.seq > relaySeqRef.current)) {
+                  handlePeerDataRef.current(ev.msg);
+                }
+              }
+            }
+            if (data?.found && data?.state) {
+              const playersArr: Player[] = Array.isArray(data.state.players)
+                ? data.state.players
+                : [];
+              const meInRoom = playersArr.some((p) => p.id === myId);
+              if (guestSyncedRef.current || meInRoom) {
+                handlePeerDataRef.current({
+                  type: 'STATE_SYNC',
+                  state: data.state,
+                  logs: data.logs,
+                });
+                if (typeof data.seq === 'number' && data.seq > relaySeqRef.current) {
+                  relaySeqRef.current = data.seq;
+                }
+              } else if (data.state.started) {
+                setNetStatus('error');
+                setNetMessage('এই রুমে খেলা ইতিমধ্যে শুরু হয়ে গেছে! নতুন রুমে যোগ দিন।');
+              }
+            }
+          }
+        } catch {}
+        guestPollBusy = false;
+      }, 850);
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const closeConnSilently = (c: any) => {
+      if (!c) return;
+      try {
+        c.__bnClosedByUs = true;
+        c.close?.();
+      } catch {}
+    };
+
     const cleanupPeerOnly = () => {
       if (hostRetryTimer) clearTimeout(hostRetryTimer);
       if (guestConnectTimer) clearTimeout(guestConnectTimer);
@@ -1788,15 +1928,9 @@ export default function GameClient() {
       guestConnectTimer = null;
       guestOpenTimeout = null;
       joinAckTimer = null;
-      try {
-        hostConnRef.current?.close?.();
-      } catch {}
+      closeConnSilently(hostConnRef.current);
       hostConnRef.current = null;
-      guestConnsRef.current.forEach((c) => {
-        try {
-          c?.close?.();
-        } catch {}
-      });
+      guestConnsRef.current.forEach((c) => closeConnSilently(c));
       guestConnsRef.current = [];
       try {
         peerRef.current?.destroy?.();
@@ -1810,18 +1944,23 @@ export default function GameClient() {
     window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('pagehide', handleBeforeUnload);
 
+    const iceServers: RTCIceServer[] = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:stun.stunprotocol.org:3478' },
+    ];
+    if (process.env.NEXT_PUBLIC_TURN_URLS) {
+      iceServers.push({
+        urls: process.env.NEXT_PUBLIC_TURN_URLS.split(',').map((u) => u.trim()).filter(Boolean),
+        username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
+        credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
+      });
+    }
+
     const ICE_CONFIG = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:stun.cloudflare.com:3478' },
-        {
-          urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
-          username: 'peerjs',
-          credential: 'peerjsp',
-        },
-      ],
+      iceServers,
       sdpSemantics: 'unified-plan' as const,
     };
 
@@ -1829,6 +1968,7 @@ export default function GameClient() {
       if (unmounted) return;
       let hostAttempt = 0;
       let guestAttempt = 0;
+      let lastGuestReason = '';
 
       const startPeer = () => {
         if (unmounted) return;
@@ -1845,22 +1985,25 @@ export default function GameClient() {
           if (unmounted || peer.destroyed || peer.disconnected) return;
           if (hostConnRef.current && hostConnRef.current.open && guestSyncedRef.current) return;
 
-          try {
-            hostConnRef.current?.close?.();
-          } catch {}
+          closeConnSilently(hostConnRef.current);
+          hostConnRef.current = null;
           if (guestOpenTimeout) clearTimeout(guestOpenTimeout);
           if (joinAckTimer) clearInterval(joinAckTimer);
 
-          setNetStatus(guestAttempt > 0 ? 'reconnecting' : 'connecting');
-          setNetMessage(
-            guestAttempt > 0
-              ? `হোস্টের সাথে পুনরায় সংযোগ হচ্ছে (${guestAttempt})...`
-              : `রুম ${code}-এর হোস্টের সাথে সংযোগ হচ্ছে...`
-          );
+          if (!guestSyncedRef.current) {
+            setNetStatus(guestAttempt > 0 ? 'reconnecting' : 'connecting');
+            setNetMessage(
+              lastGuestReason
+                ? `${lastGuestReason} (${guestAttempt})`
+                : guestAttempt > 0
+                  ? `হোস্টের সাথে পুনরায় সংযোগ হচ্ছে (${guestAttempt})...`
+                  : `রুম ${code}-এর হোস্টের সাথে সংযোগ হচ্ছে...`
+            );
+          }
 
+          // Use default chunked BinaryPack serialization so large GameState syncs never exceed 16KB MTU
           const hostConn = peer.connect(`BN-MONO-${code}`, {
             reliable: true,
-            serialization: 'json',
           });
           hostConnRef.current = hostConn;
 
@@ -1881,9 +2024,12 @@ export default function GameClient() {
             if (unmounted) return;
             if (guestOpenTimeout) clearTimeout(guestOpenTimeout);
             guestAttempt = 0;
+            lastGuestReason = '';
             sendJoin();
-            setNetStatus('connected');
-            setNetMessage('হোস্টের সাথে সংযুক্ত! রুম ডেটা আসছে...');
+            if (!guestSyncedRef.current) {
+              setNetStatus('connected');
+              setNetMessage('হোস্টের সাথে সংযুক্ত! রুম ডেটা আসছে...');
+            }
 
             if (joinAckTimer) clearInterval(joinAckTimer);
             let ticks = 0;
@@ -1901,16 +2047,19 @@ export default function GameClient() {
           hostConn.on('data', (d) => handlePeerDataRef.current(d, hostConn));
 
           hostConn.on('close', () => {
-            if (unmounted) return;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            if (unmounted || (hostConn as any).__bnClosedByUs) return;
             if (joinAckTimer) clearInterval(joinAckTimer);
             hostConnRef.current = null;
             if (guestAttempt < 8) {
               guestAttempt++;
-              setNetStatus('reconnecting');
-              setNetMessage('হোস্টের সংযোগ বিচ্ছিন্ন — আবার চেষ্টা করা হচ্ছে...');
+              if (!guestSyncedRef.current) {
+                setNetStatus('reconnecting');
+                setNetMessage('হোস্টের সংযোগ বিচ্ছিন্ন — আবার চেষ্টা করা হচ্ছে...');
+              }
               if (guestConnectTimer) clearTimeout(guestConnectTimer);
-              guestConnectTimer = setTimeout(connectGuestToHost, 1800);
-            } else {
+              guestConnectTimer = setTimeout(connectGuestToHost, 2000);
+            } else if (!guestSyncedRef.current) {
               setNetStatus('error');
               setNetMessage('হোস্টের সাথে সংযোগ করা যায়নি। পুনরায় চেষ্টা করুন।');
             }
@@ -1922,7 +2071,7 @@ export default function GameClient() {
             if (!guestSyncedRef.current && guestAttempt < 8) {
               guestAttempt++;
               if (guestConnectTimer) clearTimeout(guestConnectTimer);
-              guestConnectTimer = setTimeout(connectGuestToHost, 2000);
+              guestConnectTimer = setTimeout(connectGuestToHost, 2500);
             } else if (!guestSyncedRef.current) {
               setNetStatus('error');
               setNetMessage('হোস্টকে পাওয়া যাচ্ছে না। লিংক বা রুম কোড যাচাই করুন।');
@@ -1931,7 +2080,6 @@ export default function GameClient() {
 
           guestOpenTimeout = setTimeout(() => {
             if (unmounted || hostConn.open || guestSyncedRef.current) return;
-            // Also try BroadcastChannel JOIN on same-browser tabs
             try {
               const prof = profileRef.current;
               bcRef.current?.postMessage({
@@ -1942,14 +2090,14 @@ export default function GameClient() {
                 __fromHost: false,
               });
             } catch {}
-            if (guestAttempt < 8) {
+            if (guestAttempt < 6) {
               guestAttempt++;
               connectGuestToHost();
-            } else {
+            } else if (!guestSyncedRef.current) {
               setNetStatus('error');
-              setNetMessage(`রুম ${code}-এর হোস্টকে পাওয়া যাচ্ছে না।`);
+              setNetMessage(`রুম ${code}-এর হোস্টকে পাওয়া যাচ্ছে না (হোস্ট ট্যাব খোলা আছে তো?)।`);
             }
-          }, 4500);
+          }, 12000);
         };
 
         peer.on('open', () => {
@@ -1959,7 +2107,6 @@ export default function GameClient() {
             setNetStatus('connected');
             setNetMessage(`রুম ${code} অনলাইন • বন্ধুরা যোগ দিতে পারবে`);
           } else {
-            // Send fast BroadcastChannel JOIN first (same browser) and connect WebRTC PeerJS
             try {
               const prof = profileRef.current;
               bcRef.current?.postMessage({
@@ -1976,9 +2123,7 @@ export default function GameClient() {
 
         peer.on('connection', (conn) => {
           if (!host) {
-            try {
-              conn.close();
-            } catch {}
+            closeConnSilently(conn);
             return;
           }
           // Replace any older connection object from the same remote peer ID (preserve handshaking siblings)
@@ -1997,8 +2142,10 @@ export default function GameClient() {
 
         peer.on('disconnected', () => {
           if (unmounted || peer.destroyed) return;
-          setNetStatus('reconnecting');
-          setNetMessage('সার্ভারের সাথে পুনরায় সংযোগ হচ্ছে...');
+          if (!guestSyncedRef.current) {
+            setNetStatus('reconnecting');
+            setNetMessage('সার্ভারের সাথে পুনরায় সংযোগ হচ্ছে...');
+          }
           try {
             peer.reconnect();
           } catch {}
@@ -2015,12 +2162,14 @@ export default function GameClient() {
             if (hostRetryTimer) clearTimeout(hostRetryTimer);
             hostRetryTimer = setTimeout(startPeer, 1500);
           } else if (!host && errType === 'peer-unavailable') {
+            if (guestSyncedRef.current) return;
+            lastGuestReason = `রুম ${code}-এর হোস্টকে এখনো পাওয়া যাচ্ছে না`;
             if (guestAttempt < 10) {
               guestAttempt++;
               setNetStatus('reconnecting');
-              setNetMessage(`রুম ${code}-এর হোস্টকে খোঁজা হচ্ছে (${guestAttempt})...`);
+              setNetMessage(`${lastGuestReason} (${guestAttempt})...`);
               if (guestConnectTimer) clearTimeout(guestConnectTimer);
-              guestConnectTimer = setTimeout(connectGuestToHost, 1800);
+              guestConnectTimer = setTimeout(connectGuestToHost, 2200);
             } else {
               setNetStatus('error');
               setNetMessage(`রুম ${code} এখন অফলাইন বা হোস্ট রুম ছেড়েছেন।`);
@@ -2030,8 +2179,10 @@ export default function GameClient() {
             if (hostRetryTimer) clearTimeout(hostRetryTimer);
             hostRetryTimer = setTimeout(startPeer, 900);
           } else if (errType === 'network' || errType === 'server-error' || errType === 'socket-error') {
-            setNetStatus('reconnecting');
-            setNetMessage('নেটওয়ার্ক সংযোগ বিচ্ছিন্ন — আবার চেষ্টা হচ্ছে...');
+            if (!guestSyncedRef.current) {
+              setNetStatus('reconnecting');
+              setNetMessage('নেটওয়ার্ক সংযোগ বিচ্ছিন্ন — আবার চেষ্টা হচ্ছে...');
+            }
             if (hostRetryTimer) clearTimeout(hostRetryTimer);
             hostRetryTimer = setTimeout(startPeer, 2500);
           }
@@ -2045,6 +2196,8 @@ export default function GameClient() {
       unmounted = true;
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('pagehide', handleBeforeUnload);
+      if (hostRelayTimer) clearInterval(hostRelayTimer);
+      if (guestRelayTimer) clearInterval(guestRelayTimer);
       if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
       if (memeTimerRef.current) clearTimeout(memeTimerRef.current);
       cleanupPeerOnly();
