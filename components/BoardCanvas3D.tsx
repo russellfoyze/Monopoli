@@ -783,17 +783,25 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
   colorHalo.position.y = 0.07;
   group.add(pedestal, colorHalo);
 
+  // Separate suspended carBody group so the car can pitch/squat on launch & brake while pedestal stays planted
+  const carBody = new THREE.Group();
+  group.add(carBody);
+  const wheels: THREE.Group[] = [];
+
   const addWheel = (wx: number, wy: number, wz: number, r = 0.13, w = 0.09) => {
+    const wheelGroup = new THREE.Group();
+    wheelGroup.position.set(wx, wy, wz);
     const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 16), tireMat);
     tire.rotation.x = Math.PI / 2;
-    tire.position.set(wx, wy, wz);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.56, r * 0.56, w + 0.016, 12), rimMat);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.58, r * 0.58, w + 0.016, 12), rimMat);
     rim.rotation.x = Math.PI / 2;
-    rim.position.set(wx, wy, wz);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r * 0.22, w + 0.024, 8), glowRingMat);
+    const spokeA = new THREE.Mesh(new THREE.BoxGeometry(r * 1.12, 0.024, w + 0.022), darkBaseMat);
+    const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.024, r * 1.12, w + 0.022), darkBaseMat);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.24, r * 0.24, w + 0.028, 8), glowRingMat);
     hub.rotation.x = Math.PI / 2;
-    hub.position.set(wx, wy, wz);
-    group.add(tire, rim, hub);
+    wheelGroup.add(tire, rim, spokeA, spokeB, hub);
+    carBody.add(wheelGroup);
+    wheels.push(wheelGroup);
   };
 
   const addLightsAndBumpers = (frontX: number, rearX: number, bodyW: number, lightY: number) => {
@@ -803,14 +811,14 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
     rBumper.position.set(rearX - 0.02, 0.19, 0);
     const grille = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, bodyW * 0.44), chromeMat);
     grille.position.set(frontX + 0.015, lightY - 0.02, 0);
-    group.add(fBumper, rBumper, grille);
+    carBody.add(fBumper, rBumper, grille);
 
     [-bodyW * 0.34, bodyW * 0.34].forEach((lz) => {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.07, 0.11), headlightMat);
       hl.position.set(frontX + 0.015, lightY, lz);
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.065, 0.12), taillightMat);
       tl.position.set(rearX - 0.015, lightY + 0.01, lz);
-      group.add(hl, tl);
+      carBody.add(hl, tl);
     });
   };
 
@@ -825,27 +833,25 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
     cabin.position.set(-0.08, 0.45, 0);
     const glassCabin = new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.13, 0.44), glassMat);
     glassCabin.position.set(-0.06, 0.44, 0);
-    // Twin center racing stripe
     [-0.07, 0.07].forEach((sz) => {
       const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.015, 0.055), stripeMat);
       hoodStripe.position.set(0.30, 0.378, sz);
       hoodStripe.rotation.z = -0.14;
       const roofStripe = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.015, 0.055), stripeMat);
       roofStripe.position.set(-0.08, 0.55, sz);
-      group.add(hoodStripe, roofStripe);
+      carBody.add(hoodStripe, roofStripe);
     });
-    // GT Rear Wing Spoiler
     [-0.17, 0.17].forEach((pz) => {
       const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.03), darkBaseMat);
       pylon.position.set(-0.46, 0.43, pz);
-      group.add(pylon);
+      carBody.add(pylon);
     });
     const wing = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.54), bodyMat);
     wing.position.set(-0.48, 0.51, 0);
     wing.rotation.z = 0.18;
     const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.04, 0.56), darkBaseMat);
     splitter.position.set(0.53, 0.17, 0);
-    group.add(lowerBody, frontHood, cabin, glassCabin, wing, splitter);
+    carBody.add(lowerBody, frontHood, cabin, glassCabin, wing, splitter);
     addLightsAndBumpers(0.53, -0.53, 0.52, 0.27);
     addWheel(0.30, 0.19, 0.27, 0.125, 0.095);
     addWheel(-0.30, 0.19, 0.27, 0.13, 0.105);
@@ -859,26 +865,23 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
     cabin.position.set(-0.14, 0.58, 0);
     const glass = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.52), glassMat);
     glass.position.set(-0.14, 0.57, 0);
-    // Chrome roof rails
     [-0.19, 0.19].forEach((rz) => {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.04), chromeMat);
       rail.position.set(-0.15, 0.725, rz);
-      group.add(rail);
+      carBody.add(rail);
     });
-    // Rear-mounted spare tire + alloy cover
     const spareTire = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 16), tireMat);
     spareTire.rotation.z = Math.PI / 2;
     spareTire.position.set(-0.53, 0.42, 0);
     const spareCap = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.09, 12), bodyMat);
     spareCap.rotation.z = Math.PI / 2;
     spareCap.position.set(-0.54, 0.42, 0);
-    // Side step bars
     [-0.29, 0.29].forEach((sz) => {
       const step = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.06), chromeMat);
       step.position.set(0, 0.20, sz);
-      group.add(step);
+      carBody.add(step);
     });
-    group.add(chassis, cabin, glass, spareTire, spareCap);
+    carBody.add(chassis, cabin, glass, spareTire, spareCap);
     addLightsAndBumpers(0.51, -0.51, 0.54, 0.35);
     addWheel(0.32, 0.22, 0.28, 0.15, 0.10);
     addWheel(-0.30, 0.22, 0.28, 0.15, 0.10);
@@ -896,18 +899,17 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
     const windshieldGlass = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.42), glassMat);
     windshieldGlass.position.set(0.16, 0.46, 0);
     windshieldGlass.rotation.z = 0.35;
-    // Dual headrest seats + chrome roll-hoops
     [-0.11, 0.11].forEach((hz) => {
       const seat = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 0.13), new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.45 }));
       seat.position.set(-0.18, 0.43, hz);
       const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 8, 16, Math.PI), chromeMat);
       hoop.rotation.y = Math.PI / 2;
       hoop.position.set(-0.24, 0.45, hz);
-      group.add(seat, hoop);
+      carBody.add(seat, hoop);
     });
     const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.54), chromeMat);
     sideTrim.position.y = 0.28;
-    group.add(hull, interior, windshieldFrame, windshieldGlass, sideTrim);
+    carBody.add(hull, interior, windshieldFrame, windshieldGlass, sideTrim);
     addLightsAndBumpers(0.51, -0.51, 0.50, 0.28);
     addWheel(0.31, 0.19, 0.265, 0.125, 0.09);
     addWheel(-0.31, 0.19, 0.265, 0.125, 0.09);
@@ -921,7 +923,6 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
     cab.position.set(0.04, 0.56, 0);
     const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.17, 0.52), glassMat);
     cabGlass.position.set(0.04, 0.56, 0);
-    // Open Cargo Bed walls + dark bed liner
     const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 0.46), darkBaseMat);
     bedFloor.position.set(-0.33, 0.44, 0);
     [-0.24, 0.24].forEach((bz) => {
@@ -929,13 +930,13 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
       sideWall.position.set(-0.33, 0.47, bz);
       const bedRail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.035), chromeMat);
       bedRail.position.set(-0.33, 0.535, bz);
-      group.add(sideWall, bedRail);
+      carBody.add(sideWall, bedRail);
     });
     const rollBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.44), chromeMat);
     rollBar.position.set(-0.18, 0.56, 0);
     const bullBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.34), chromeMat);
     bullBar.position.set(0.56, 0.30, 0);
-    group.add(chassis, cab, cabGlass, bedFloor, rollBar, bullBar);
+    carBody.add(chassis, cab, cabGlass, bedFloor, rollBar, bullBar);
     addLightsAndBumpers(0.54, -0.54, 0.54, 0.35);
     addWheel(0.34, 0.22, 0.285, 0.15, 0.105);
     addWheel(-0.33, 0.22, 0.285, 0.15, 0.105);
@@ -949,20 +950,18 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
     canopy.rotation.z = Math.PI / 2;
     canopy.scale.set(0.75, 1, 1.35);
     canopy.position.set(0.02, 0.39, 0);
-    // Gold side aero intake blades
     [-0.27, 0.27].forEach((sz) => {
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.13, 0.06), goldMat);
       blade.position.set(-0.12, 0.27, sz);
-      group.add(blade);
+      carBody.add(blade);
     });
-    // Center dorsal fin + crown roof ornament
     const dorsal = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.03), bodyMat);
     dorsal.position.set(-0.32, 0.42, 0);
     const rearWing = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.035, 0.56), goldMat);
     rearWing.position.set(-0.50, 0.45, 0);
     const noseCrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, 0.10), goldMat);
     noseCrest.position.set(0.34, 0.345, 0);
-    group.add(wedge, canopy, dorsal, rearWing, noseCrest);
+    carBody.add(wedge, canopy, dorsal, rearWing, noseCrest);
     addLightsAndBumpers(0.55, -0.55, 0.55, 0.25);
     addWheel(0.33, 0.19, 0.285, 0.13, 0.105);
     addWheel(-0.32, 0.19, 0.285, 0.135, 0.115);
@@ -980,13 +979,21 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
     roofTrim.position.set(-0.04, 0.625, 0);
     const beltline = new THREE.Mesh(new THREE.BoxGeometry(1.03, 0.03, 0.535), chromeMat);
     beltline.position.y = 0.34;
-    group.add(chassis, cabin, glass, roofTrim, beltline);
+    carBody.add(chassis, cabin, glass, roofTrim, beltline);
     addLightsAndBumpers(0.51, -0.51, 0.50, 0.30);
     addWheel(0.30, 0.195, 0.265, 0.13, 0.095);
     addWheel(-0.30, 0.195, 0.265, 0.13, 0.095);
     addWheel(0.30, 0.195, -0.265, 0.13, 0.095);
     addWheel(-0.30, 0.195, -0.265, 0.13, 0.095);
   }
+
+  group.userData = {
+    carBody,
+    wheels,
+    headlightMat,
+    taillightMat,
+    colorHex,
+  };
 
   group.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
@@ -1311,6 +1318,9 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
 
     const isRollingAnimRef = useRef<boolean>(false);
     const isMovingAnimRef = useRef<boolean>(false);
+    const introDriveRef = useRef<{ active: boolean; startTime: number; duration: number; playedBrake?: boolean } | null>(null);
+    const victorySpinRef = useRef<{ playerId: string; startTime: number; duration: number; lastSpark: number } | null>(null);
+    const prevStartedRef = useRef<boolean>(state.started);
     const cameraPresetRef = useRef<CameraPresetType>(cameraPreset);
     const stateRef = useRef<GameState>(state);
     const onTileClickRef = useRef<(tileId: number) => void>(onTileClick);
@@ -1408,6 +1418,71 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
       }
     };
 
+    const spawnExhaustPuff = (
+      carX: number,
+      carZ: number,
+      rotY: number,
+      tintColor = '#e2e8f0',
+      count = 1
+    ) => {
+      const scene = sceneRef.current;
+      if (!scene || particlesRef.current.length > 95) return;
+      // Rear bumper is along car local -X -> rotated by rotY: dx = -cos(rotY)*0.58, dz = sin(rotY)*0.58
+      const backX = -Math.cos(rotY) * 0.58;
+      const backZ = Math.sin(rotY) * 0.58;
+      for (let i = 0; i < count; i++) {
+        const geo = new THREE.SphereGeometry(0.08 + Math.random() * 0.04, 7, 7);
+        const mat = new THREE.MeshStandardMaterial({
+          color: tintColor,
+          roughness: 0.85,
+          transparent: true,
+          opacity: 0.72,
+        });
+        const puff = new THREE.Mesh(geo, mat);
+        puff.position.set(
+          carX + backX + (Math.random() - 0.5) * 0.16,
+          0.44 + Math.random() * 0.08,
+          carZ + backZ + (Math.random() - 0.5) * 0.16
+        );
+        scene.add(puff);
+        particlesRef.current.push({
+          mesh: puff,
+          vel: new THREE.Vector3(
+            backX * (1.2 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.35,
+            0.55 + Math.random() * 0.45,
+            backZ * (1.2 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.35
+          ),
+          rotVel: new THREE.Vector3(0, 0, 0),
+          life: 0,
+          maxLife: 0.42 + Math.random() * 0.18,
+          gravity: -1.1,
+        });
+      }
+    };
+
+    const spawnCarRing = (x: number, z: number, colorHex: string, maxScale = 2.0) => {
+      const scene = sceneRef.current;
+      if (!scene) return;
+      const wave = new THREE.Mesh(
+        new THREE.RingGeometry(0.32, 0.46, 24),
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(colorHex).getHex(),
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+        })
+      );
+      wave.rotation.x = -Math.PI / 2;
+      wave.position.set(x, 0.31, z);
+      scene.add(wave);
+      ringWavesRef.current.push({
+        mesh: wave,
+        life: 0,
+        maxLife: 0.48,
+        maxScale,
+      });
+    };
+
     useImperativeHandle(ref, () => ({
       rollDice(d1: number, d2: number, onComplete?: () => void) {
         if (isRollingAnimRef.current || diceMeshesRef.current.length < 2) return;
@@ -1499,9 +1574,9 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           if (onComplete) onComplete();
           return;
         }
+        introDriveRef.current = null;
         isMovingAnimRef.current = true;
         const dir = totalSteps > 0 ? 1 : -1;
-        let done = 0;
         const absSteps = Math.abs(totalSteps);
 
         const latestPlayers = stateRef.current.players;
@@ -1514,34 +1589,67 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         }
 
         const startPos = player.position;
-        let currentPos = startPos;
+        const angle = (playerIdx / Math.max(1, latestPlayers.length)) * Math.PI * 2;
+        const waypoints: { tile: number; x: number; z: number; rot: number }[] = [];
+        const mesh = pawnMeshesRef.current[playerId];
+
+        const initTarget = getTileWorldPosition(startPos);
+        const initRad = getTokenOffsetRadius(startPos);
+        waypoints.push({
+          tile: startPos,
+          x: mesh ? mesh.position.x : initTarget.x + Math.cos(angle) * initRad,
+          z: mesh ? mesh.position.z : initTarget.z + Math.sin(angle) * initRad,
+          rot: mesh ? mesh.rotation.y : getTileTravelRotation(startPos),
+        });
+        for (let k = 1; k <= absSteps; k++) {
+          const tileK = (startPos + k * dir + 400) % 40;
+          const posK = getTileWorldPosition(tileK);
+          const radK = getTokenOffsetRadius(tileK);
+          waypoints.push({
+            tile: tileK,
+            x: posK.x + Math.cos(angle) * radK,
+            z: posK.z + Math.sin(angle) * radK,
+            rot: getTileTravelRotation(tileK),
+          });
+        }
+
+        const carData = (mesh?.userData || {}) as {
+          carBody?: THREE.Group;
+          wheels?: THREE.Group[];
+          headlightMat?: THREE.MeshStandardMaterial;
+          taillightMat?: THREE.MeshStandardMaterial;
+        };
+
+        let crossedSteps = 0;
         let finished = false;
         let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const resetCarPose = () => {
+          if (carData.carBody) {
+            carData.carBody.position.y = 0;
+            carData.carBody.rotation.set(0, 0, 0);
+          }
+          if (carData.headlightMat) carData.headlightMat.emissiveIntensity = 0.9;
+          if (carData.taillightMat) carData.taillightMat.emissiveIntensity = 0.85;
+        };
 
         const finishMove = () => {
           if (finished) return;
           finished = true;
           if (safetyTimer) clearTimeout(safetyTimer);
-          for (let s = done + 1; s < absSteps; s++) {
-            const interPos = (startPos + s * dir + 400) % 40;
-            if (dir > 0 && interPos === 0) {
+          for (let s = crossedSteps + 1; s < absSteps; s++) {
+            const wp = waypoints[s];
+            if (dir > 0 && wp && wp.tile === 0) {
               spawnTileBurst(0, 'coins');
               if (onStepPassedGo) onStepPassedGo();
             }
           }
-          const finalTilePos = (startPos + totalSteps + 400) % 40;
-          const finalTarget = getTileWorldPosition(finalTilePos);
-          const angle = (playerIdx / Math.max(1, latestPlayers.length)) * Math.PI * 2;
-          const radius = getTokenOffsetRadius(finalTilePos);
-          const mesh = pawnMeshesRef.current[playerId];
-          if (mesh) {
-            mesh.position.set(
-              finalTarget.x + Math.cos(angle) * radius,
-              0.28,
-              finalTarget.z + Math.sin(angle) * radius
-            );
-            mesh.rotation.y = getTileTravelRotation(finalTilePos);
+          const finalWp = waypoints[absSteps];
+          if (mesh && finalWp) {
+            mesh.position.set(finalWp.x, 0.28, finalWp.z);
+            mesh.rotation.y = getTileTravelRotation(finalWp.tile);
             mesh.scale.set(1, 1, 1);
+            resetCarPose();
           }
           isMovingAnimRef.current = false;
           if (onComplete) onComplete();
@@ -1552,79 +1660,158 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           return;
         }
 
-        safetyTimer = setTimeout(finishMove, absSteps * 280 + 600);
+        const START_DUR = 220;
+        const DRIVE_DUR = Math.max(240, absSteps * 130);
+        const END_DUR = 260;
+        const TOTAL_DUR = START_DUR + DRIVE_DUR + END_DUR;
 
-        const hopOnce = () => {
+        safetyTimer = setTimeout(finishMove, TOTAL_DUR + 700);
+
+        // Kick off Starting Ignition Sequence
+        soundEngine.playCarStart();
+        if (mesh) {
+          spawnCarRing(waypoints[0].x, waypoints[0].z, player.color, 1.9);
+          spawnExhaustPuff(waypoints[0].x, waypoints[0].z, waypoints[0].rot, '#fde68a', 3);
+        }
+
+        let startedCruise = false;
+        let startedBrake = false;
+        let prevProgress = 0;
+        const animStart = performance.now();
+
+        const stepCar = (now: number) => {
           if (finished) return;
           if (typeof document !== 'undefined' && document.hidden) {
             finishMove();
             return;
           }
-          currentPos = (currentPos + dir + 40) % 40;
-          done++;
-          soundEngine.playHop();
 
-          if (dir > 0 && currentPos === 0 && done < absSteps) {
-            spawnTileBurst(0, 'coins');
-            if (onStepPassedGo) onStepPassedGo();
-          }
-
-          const mesh = pawnMeshesRef.current[playerId];
-          const target = getTileWorldPosition(currentPos);
-          const angle = (playerIdx / Math.max(1, latestPlayers.length)) * Math.PI * 2;
-          const radius = getTokenOffsetRadius(currentPos);
-          const destX = target.x + Math.cos(angle) * radius;
-          const destZ = target.z + Math.sin(angle) * radius;
+          const elapsed = now - animStart;
 
           if (!mesh) {
-            if (done < absSteps) {
-              setTimeout(hopOnce, 120);
+            if (elapsed < START_DUR + DRIVE_DUR) {
+              const p = Math.min(absSteps, ((elapsed - START_DUR) / DRIVE_DUR) * absSteps);
+              while (dir > 0 && crossedSteps + 1 <= Math.floor(p) && crossedSteps + 1 < absSteps) {
+                crossedSteps++;
+                if (waypoints[crossedSteps]?.tile === 0) {
+                  spawnTileBurst(0, 'coins');
+                  if (onStepPassedGo) onStepPassedGo();
+                }
+              }
+              requestAnimationFrame(stepCar);
             } else {
               finishMove();
             }
             return;
           }
 
-          const startX = mesh.position.x;
-          const startZ = mesh.position.z;
-          const startRot = mesh.rotation.y;
-          const targetRot = getTileTravelRotation(currentPos);
-          const rotDelta = ((targetRot - startRot + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-          const hopStart = performance.now();
-          const hopDur = 140;
-
-          const stepAnim = (now: number) => {
-            if (finished) return;
-            if (typeof document !== 'undefined' && document.hidden) {
-              finishMove();
-              return;
+          if (elapsed < START_DUR) {
+            // PHASE 1: STARTING ANIMATION (Engine Rev, Squat & Headlight Flare)
+            const sT = elapsed / START_DUR;
+            if (carData.carBody) {
+              carData.carBody.position.y = Math.sin(sT * Math.PI * 10) * 0.012;
+              carData.carBody.rotation.z = Math.sin(sT * Math.PI) * 0.08 * dir;
+              carData.carBody.rotation.x = 0;
             }
-            const t = Math.min(1, (now - hopStart) / hopDur);
-            mesh.position.x = THREE.MathUtils.lerp(startX, destX, t);
-            mesh.position.z = THREE.MathUtils.lerp(startZ, destZ, t);
-            mesh.position.y = 0.28 + Math.sin(t * Math.PI) * 0.85;
-            mesh.rotation.y = startRot + rotDelta * t;
-            // Subtle squash & stretch feel
-            const stretch = 1 + Math.sin(t * Math.PI) * 0.14;
-            mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
+            if (carData.headlightMat) carData.headlightMat.emissiveIntensity = 1.95;
+            if (carData.taillightMat) carData.taillightMat.emissiveIntensity = 0.7;
+            if (carData.wheels) {
+              carData.wheels.forEach((w) => {
+                w.rotation.z -= 0.07 * dir;
+              });
+            }
+            requestAnimationFrame(stepCar);
+          } else if (elapsed < START_DUR + DRIVE_DUR) {
+            // PHASE 2: RUNNING ANIMATION (Smooth Track Cruising, Spinning Wheels, Corner Steering)
+            if (!startedCruise) {
+              startedCruise = true;
+              soundEngine.playCarDriveTick();
+            }
+            const tau = (elapsed - START_DUR) / DRIVE_DUR;
+            const u = 0.45 * tau + 0.55 * ((1 - Math.cos(tau * Math.PI)) / 2);
+            const progress = Math.min(absSteps, u * absSteps);
+            const segIdx = Math.min(absSteps - 1, Math.floor(progress));
+            const segFrac = progress - segIdx;
 
-            if (t < 1) {
-              requestAnimationFrame(stepAnim);
-            } else {
-              mesh.position.set(destX, 0.28, destZ);
-              mesh.rotation.y = targetRot;
-              mesh.scale.set(1, 1, 1);
-              if (done < absSteps) {
-                hopOnce();
-              } else {
-                finishMove();
+            const wpA = waypoints[segIdx];
+            const wpB = waypoints[segIdx + 1];
+
+            // Position & Asphalt Road Ripple
+            const curX = THREE.MathUtils.lerp(wpA.x, wpB.x, segFrac);
+            const curZ = THREE.MathUtils.lerp(wpA.z, wpB.z, segFrac);
+            mesh.position.set(curX, 0.28, curZ);
+
+            // Smooth Corner Steering Heading + Body Lean
+            const rotDelta = ((wpB.rot - wpA.rot + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            const curRot = wpA.rot + rotDelta * segFrac;
+            mesh.rotation.y = curRot;
+
+            if (carData.carBody) {
+              carData.carBody.position.y = Math.abs(Math.sin(progress * Math.PI * 2)) * 0.014;
+              carData.carBody.rotation.z = -0.028 * dir;
+              carData.carBody.rotation.x = THREE.MathUtils.clamp(rotDelta * 0.16, -0.085, 0.085);
+            }
+            if (carData.headlightMat) carData.headlightMat.emissiveIntensity = 1.65;
+            if (carData.taillightMat) carData.taillightMat.emissiveIntensity = 0.85;
+
+            // Spin all 4 wheels cleanly matching distance covered
+            const deltaProg = Math.max(0, progress - prevProgress);
+            prevProgress = progress;
+            if (carData.wheels && deltaProg > 0) {
+              const wheelSpin = deltaProg * 9.5 * dir;
+              carData.wheels.forEach((w) => {
+                w.rotation.z -= wheelSpin;
+              });
+            }
+
+            // Tile Checkpoint Pulses, Exhaust Puffs & GO Bonus
+            const reachedTileIdx = Math.floor(progress);
+            while (crossedSteps < reachedTileIdx) {
+              crossedSteps++;
+              if (crossedSteps < absSteps) {
+                soundEngine.playCarDriveTick();
+                spawnExhaustPuff(curX, curZ, curRot, '#cbd5e1', 1);
+                if (dir > 0 && waypoints[crossedSteps]?.tile === 0) {
+                  spawnTileBurst(0, 'coins');
+                  if (onStepPassedGo) onStepPassedGo();
+                }
               }
             }
-          };
-          requestAnimationFrame(stepAnim);
+
+            requestAnimationFrame(stepCar);
+          } else if (elapsed < TOTAL_DUR) {
+            // PHASE 3: ENDING ANIMATION (Braking Dive, Red Tail Lights & Arrival Ring)
+            const finalWp = waypoints[absSteps];
+            if (!startedBrake) {
+              startedBrake = true;
+              soundEngine.playCarBrake();
+              mesh.position.set(finalWp.x, 0.28, finalWp.z);
+              mesh.rotation.y = getTileTravelRotation(finalWp.tile);
+              spawnCarRing(finalWp.x, finalWp.z, player.color, 2.3);
+              spawnExhaustPuff(finalWp.x, finalWp.z, mesh.rotation.y, '#f8fafc', 3);
+            }
+            const eT = (elapsed - START_DUR - DRIVE_DUR) / END_DUR;
+            if (carData.carBody) {
+              carData.carBody.position.y = 0;
+              carData.carBody.rotation.x = 0;
+              // Crisp springy brake weight transfer dive & rebound
+              carData.carBody.rotation.z =
+                -0.095 * dir * Math.sin(eT * Math.PI * 1.45) * (1 - eT);
+            }
+            if (carData.headlightMat) carData.headlightMat.emissiveIntensity = 1.1;
+            if (carData.taillightMat) carData.taillightMat.emissiveIntensity = 2.6;
+            if (carData.wheels) {
+              carData.wheels.forEach((w) => {
+                w.rotation.z -= (1 - eT) * 0.04 * dir;
+              });
+            }
+            requestAnimationFrame(stepCar);
+          } else {
+            finishMove();
+          }
         };
 
-        hopOnce();
+        requestAnimationFrame(stepCar);
       },
 
       setCameraPreset(preset: CameraPresetType) {
@@ -1667,6 +1854,17 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
 
       triggerTileEffect(tileId: number, effect: BoardEffectType, accentColor?: string) {
         spawnTileBurst(tileId, effect, accentColor);
+        if (effect === 'victory' && !victorySpinRef.current) {
+          const winner = stateRef.current.players.find((p) => !p.bankrupt);
+          if (winner) {
+            victorySpinRef.current = {
+              playerId: winner.id,
+              startTime: performance.now(),
+              duration: 3200,
+              lastSpark: 0,
+            };
+          }
+        }
       },
     }));
 
@@ -2106,7 +2304,109 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
 
         const latest = stateRef.current;
 
-        // 1. Active Player Halo & Gentle Idle Breathing
+        // 1. Match Start Drive-In Intro Animation (cars roll around GO corner & park on starting grid)
+        if (introDriveRef.current?.active) {
+          const intro = introDriveRef.current;
+          const t = (now - intro.startTime) / intro.duration;
+          if (t < 1 && !isMovingAnimRef.current) {
+            const u = 1 - Math.pow(1 - t, 3);
+            if (t > 0.78 && !intro.playedBrake) {
+              intro.playedBrake = true;
+              soundEngine.playCarBrake();
+            }
+            const players = latest.players;
+            players.forEach((p, idx) => {
+              if (p.bankrupt) return;
+              const mesh = pawnMeshesRef.current[p.id];
+              if (!mesh) return;
+              const pos = getTileWorldPosition(p.position);
+              const angle = (idx / Math.max(1, players.length)) * Math.PI * 2;
+              const radius = getTokenOffsetRadius(p.position);
+              const targetX = pos.x + Math.cos(angle) * radius;
+              const targetZ = pos.z + Math.sin(angle) * radius;
+              const startZ = targetZ - 2.6;
+              mesh.position.set(targetX, 0.28, THREE.MathUtils.lerp(startZ, targetZ, u));
+              // Turn smoothly from +Z approach (-PI/2) around corner into -X bottom road (-PI -> +PI)
+              const targetRot = getTileTravelRotation(p.position);
+              const startRot = -Math.PI / 2;
+              const rotDelta = ((targetRot - startRot + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+              mesh.rotation.y = startRot + rotDelta * Math.pow(u, 1.4);
+
+              const cd = (mesh.userData || {}) as {
+                carBody?: THREE.Group;
+                wheels?: THREE.Group[];
+                headlightMat?: THREE.MeshStandardMaterial;
+                taillightMat?: THREE.MeshStandardMaterial;
+              };
+              if (cd.wheels) {
+                const spin = (1 - u) * dt * 22;
+                cd.wheels.forEach((w) => {
+                  w.rotation.z -= spin;
+                });
+              }
+              if (cd.carBody) {
+                if (t > 0.78) {
+                  const bT = (t - 0.78) / 0.22;
+                  cd.carBody.rotation.z = -0.08 * Math.sin(bT * Math.PI * 1.3) * (1 - bT);
+                  if (cd.taillightMat) cd.taillightMat.emissiveIntensity = 2.4;
+                } else {
+                  cd.carBody.rotation.z = -0.02;
+                  if (cd.headlightMat) cd.headlightMat.emissiveIntensity = 1.75;
+                }
+              }
+            });
+          } else {
+            introDriveRef.current = null;
+          }
+        }
+
+        // 1b. Victory Celebration Car Spin & Wheel Rev
+        if (victorySpinRef.current) {
+          const vs = victorySpinRef.current;
+          const vElapsed = now - vs.startTime;
+          const winMesh = pawnMeshesRef.current[vs.playerId];
+          const winPlayer = latest.players.find((p) => p.id === vs.playerId);
+          if (winMesh && vElapsed < vs.duration) {
+            winMesh.rotation.y += dt * 7.5;
+            winMesh.position.y = 0.28 + Math.abs(Math.sin(elapsed * 9)) * 0.24;
+            const cd = (winMesh.userData || {}) as {
+              carBody?: THREE.Group;
+              wheels?: THREE.Group[];
+              headlightMat?: THREE.MeshStandardMaterial;
+            };
+            if (cd.carBody) cd.carBody.rotation.x = 0.08;
+            if (cd.headlightMat) cd.headlightMat.emissiveIntensity = 2.2;
+            if (cd.wheels) {
+              cd.wheels.forEach((w) => {
+                w.rotation.z -= dt * 24;
+              });
+            }
+            if (now - vs.lastSpark > 180) {
+              vs.lastSpark = now;
+              spawnExhaustPuff(
+                winMesh.position.x,
+                winMesh.position.z,
+                winMesh.rotation.y,
+                winPlayer?.color || '#facc15',
+                2
+              );
+            }
+          } else {
+            if (winMesh && winPlayer) {
+              winMesh.position.y = 0.28;
+              winMesh.rotation.y = getTileTravelRotation(winPlayer.position);
+              const cd = (winMesh.userData || {}) as {
+                carBody?: THREE.Group;
+                headlightMat?: THREE.MeshStandardMaterial;
+              };
+              if (cd.carBody) cd.carBody.rotation.set(0, 0, 0);
+              if (cd.headlightMat) cd.headlightMat.emissiveIntensity = 0.9;
+            }
+            victorySpinRef.current = null;
+          }
+        }
+
+        // 1c. Active Player Halo & Subtle Engine Idle Hum (car stays aligned along its track lane)
         if (latest.started && activeHaloRef.current) {
           const curPlayer = latest.players[latest.turnIndex];
           const focusMesh = curPlayer ? pawnMeshesRef.current[curPlayer.id] : null;
@@ -2120,9 +2420,24 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
             const pulse = 1 + Math.sin(elapsed * 5.0) * 0.14;
             activeHaloRef.current.scale.set(pulse, pulse, 1);
 
-            if (!isMovingAnimRef.current) {
-              focusMesh.position.y = 0.28 + Math.max(0, Math.sin(elapsed * 3.5)) * 0.12;
-              focusMesh.rotation.y = Math.sin(elapsed * 1.4) * 0.18;
+            if (
+              !isMovingAnimRef.current &&
+              !introDriveRef.current?.active &&
+              victorySpinRef.current?.playerId !== curPlayer.id
+            ) {
+              focusMesh.position.y = 0.28;
+              focusMesh.rotation.y = getTileTravelRotation(curPlayer.position);
+              const cd = (focusMesh.userData || {}) as {
+                carBody?: THREE.Group;
+                headlightMat?: THREE.MeshStandardMaterial;
+              };
+              if (cd.carBody) {
+                cd.carBody.position.y = Math.sin(elapsed * 22) * 0.005;
+                cd.carBody.rotation.set(0, 0, 0);
+              }
+              if (cd.headlightMat) {
+                cd.headlightMat.emissiveIntensity = 0.85 + Math.sin(elapsed * 4.5) * 0.3;
+              }
             }
           } else {
             activeHaloRef.current.visible = false;
@@ -2165,7 +2480,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           }
           p.vel.y -= p.gravity * dt;
           p.mesh.position.addScaledVector(p.vel, dt);
-          if (p.mesh.position.y < 0.32) {
+          if (p.gravity > 0 && p.mesh.position.y < 0.32) {
             p.mesh.position.y = 0.32;
             p.vel.y *= -0.45;
           }
@@ -2258,6 +2573,22 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         scene.add(mesh);
         pawnMeshesRef.current[p.id] = mesh;
       });
+
+      if (state.started && !prevStartedRef.current) {
+        prevStartedRef.current = true;
+        introDriveRef.current = {
+          active: true,
+          startTime: performance.now(),
+          duration: 780,
+        };
+        soundEngine.playCarStart();
+        const goPos = getTileWorldPosition(0);
+        spawnCarRing(goPos.x, goPos.z, '#facc15', 3.4);
+      } else if (!state.started) {
+        prevStartedRef.current = false;
+        introDriveRef.current = null;
+        victorySpinRef.current = null;
+      }
     }, [state.players, state.started]);
 
     // Sync Houses, Hotels & Color-Matched Property Ownership Frames (with pop-in animation)

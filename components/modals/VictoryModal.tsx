@@ -16,21 +16,30 @@ export default function VictoryModal({ isOpen, winner, onRestart, lang = 'bn' }:
   const tok = getTokenMeta(winner.token);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#030d06]/85 backdrop-blur-md p-4">
-      <div className="w-full max-w-md retro-panel-dark border-amber-400/50 shadow-2xl animate-pop overflow-hidden">
-        <div className="retro-titlebar px-4 py-2.5 text-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#030d06]/35 backdrop-blur-[1.5px] p-4">
+      <div
+        className="w-full max-w-md retro-panel-dark border-2 shadow-2xl animate-pop overflow-hidden"
+        style={{
+          borderColor: winner.color,
+          boxShadow: `0 0 40px ${winner.color}55, 0 24px 60px rgba(0,0,0,0.65)`,
+        }}
+      >
+        <div className="retro-titlebar px-4 py-2.5 text-center flex items-center justify-center gap-2">
           <span className="text-xs font-black tracking-widest text-[#fde047] uppercase">
-            ★ {lang === 'en' ? 'GAME OVER • CHAMPION' : 'GAME OVER • চ্যাম্পিয়ন'} ★
+            🏁 ★ {lang === 'en' ? 'GAME OVER • CHAMPION' : 'GAME OVER • চ্যাম্পিয়ন'} ★ 🏁
           </span>
         </div>
-        <div className="p-7 text-center bg-gradient-to-b from-emerald-900/50 to-emerald-950/90">
-          <div className="text-6xl mb-2 drop-shadow-lg">👑</div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/35 border border-white/15 mb-3">
+        <div className="p-6 text-center bg-gradient-to-b from-emerald-900/75 to-emerald-950/95">
+          <div className="text-6xl mb-2 drop-shadow-lg animate-bounce">👑</div>
+          <div
+            className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-black/45 border mb-3"
+            style={{ borderColor: winner.color }}
+          >
             <span
-              className="w-6 h-6 rounded-lg flex items-center justify-center text-sm"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shadow-sm"
               style={{ backgroundColor: winner.color }}
             >
-              {tok?.icon || '🎩'}
+              {tok?.icon || '🏎️'}
             </span>
             <span className="text-sm font-black text-amber-300">{winner.name}</span>
           </div>

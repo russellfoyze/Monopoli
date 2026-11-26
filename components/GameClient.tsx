@@ -1492,7 +1492,7 @@ export default function GameClient() {
       const hasSet = tile.group && playerOwnsFullSet(playerId, tile.group, curState.propertyOwners);
       if (tile.type !== 'PROPERTY' || !hasSet || curState.mortgaged[tileId] || h >= 5 || player.money < cost) return;
       soundEngine.playViral('build');
-      canvasRef.current?.triggerTileEffect(tileId, 'buy');
+      canvasRef.current?.triggerTileEffect(tileId, 'buy', player.color);
       addLog(`🏗️ ${player.name} ${tile.short}-এ নতুন ${h + 1 === 5 ? 'হোটেল' : 'বাড়ি'} তুলেছেন!`);
       nextState = {
         ...curState,

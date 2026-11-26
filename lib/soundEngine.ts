@@ -417,6 +417,29 @@ export class SoundEngine {
     this.scheduleNote(260, 0, 0.085, 'sine', 0.11, 520);
   }
 
+  public playCarStart() {
+    if (!this.enabled || typeof window === 'undefined') return;
+    this.initCtx();
+    if (!this.ctx) return;
+    this.scheduleNote(82, 0, 0.12, 'sawtooth', 0.075, 165);
+    this.scheduleNote(120, 0.08, 0.14, 'triangle', 0.08, 195);
+  }
+
+  public playCarDriveTick() {
+    if (!this.enabled || typeof window === 'undefined') return;
+    this.initCtx();
+    if (!this.ctx) return;
+    this.scheduleNote(115, 0, 0.055, 'triangle', 0.05, 145);
+  }
+
+  public playCarBrake() {
+    if (!this.enabled || typeof window === 'undefined') return;
+    this.initCtx();
+    if (!this.ctx) return;
+    this.scheduleNote(175, 0, 0.16, 'triangle', 0.08, 68);
+    this.scheduleNote(520, 0.10, 0.08, 'sine', 0.06, 360);
+  }
+
   public playCard() {
     if (!this.enabled || typeof window === 'undefined') return;
     this.initCtx();
