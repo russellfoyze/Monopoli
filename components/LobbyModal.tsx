@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { GameState, HouseRules, Player, PlayerTokenType, TOKEN_LIST } from '@/lib/boardData';
+import { BOT_NAMES, GameState, HouseRules, Player, PlayerTokenType, TOKEN_LIST } from '@/lib/boardData';
+import { Language, getBotName, getTokenLabel } from '@/lib/i18n';
 
 export type NetStatusType = 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -18,6 +19,8 @@ interface LobbyModalProps {
   guestSynced: boolean;
   inviteCopied?: boolean;
   isLocalhost?: boolean;
+  lang?: Language;
+  onToggleLang?: () => void;
   onUpdateProfile: (name: string, token: PlayerTokenType) => void;
   onAddBot: () => void;
   onRemovePlayer: (playerId: string) => void;
@@ -42,6 +45,8 @@ export default function LobbyModal({
   guestSynced,
   inviteCopied = false,
   isLocalhost = false,
+  lang = 'bn',
+  onToggleLang,
   onUpdateProfile,
   onAddBot,
   onRemovePlayer,
@@ -60,6 +65,19 @@ export default function LobbyModal({
   const displayedName = localPlayer ? localPlayer.name : draftName;
   const showGuestWaiting = !isHost && !guestSynced;
 
+  const displayedNetMessage =
+    lang === 'en'
+      ? netMessage.includes('অনলাইন • বন্ধুরা যোগ দিতে পারবে')
+        ? `Room ${roomCode} Online • Friends can join`
+        : netMessage.includes('যুক্ত হয়েছেন')
+        ? 'Connected to host room'
+        : netMessage.includes('চালু হচ্ছে')
+        ? 'Starting online room...'
+        : netMessage.includes('সংযোগ বিচ্ছিন্ন')
+        ? 'Disconnected — retrying...'
+        : netMessage
+      : netMessage;
+
   const statusToneCls =
     netStatus === 'connected'
       ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
@@ -77,46 +95,65 @@ export default function LobbyModal({
         <div className="retro-titlebar px-3.5 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0">
           <div className="flex items-center gap-3">
             <div className="bg-gradient-to-br from-[#fde047] to-[#eab308] text-[#7f1d1d] font-black px-3 py-1.5 rounded-xl border border-amber-200/40 shadow-lg vintage-title text-base sm:text-xl tracking-wide">
-              বাংলা মনোপলি
+              {lang === 'en' ? 'MONOPOLY' : 'বাংলা মনোপলি'}
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-extrabold text-[#fde047] text-sm sm:text-base leading-tight font-vintage">
-                  ধনী হবার মজার খেলা
+                  {lang === 'en' ? 'The Fun Game of Getting Rich' : 'ধনী হবার মজার খেলা'}
                 </h1>
                 <span className="bg-emerald-400/20 text-emerald-200 border border-emerald-400/30 px-2 py-0.5 rounded-full text-[10px] font-bold">
                   3D Edition
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 border px-2 py-0.5 rounded-full text-[10px] font-bold ${statusToneCls}`}
-                  title={netMessage}
+                  title={displayedNetMessage}
                 >
                   <span>{statusDot}</span>
-                  <span className="max-w-[190px] truncate">{netMessage}</span>
+                  <span className="max-w-[190px] truncate">{displayedNetMessage}</span>
                 </span>
               </div>
               <p className="text-emerald-100/80 text-[11px] sm:text-xs mt-0.5">
-                ৪০টি বাংলাদেশি শহর • রিয়েল-টাইম অডিও রিঅ্যাকশন • ২ থেকে ৬ জন প্লেয়ার
+                {lang === 'en'
+                  ? '40 Bangladeshi Cities • Real-Time Audio Reactions • 2 to 6 Players'
+                  : '৪০টি বাংলাদেশি শহর • রিয়েল-টাইম অডিও রিঅ্যাকশন • ২ থেকে ৬ জন প্লেয়ার'}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 retro-inset px-3 py-1.5">
-            <span className="text-[11px] text-emerald-200/80 font-semibold">রুম কোড:</span>
-            <strong className="font-mono text-xs sm:text-sm text-[#4ade80] font-bold tracking-wider">
-              {roomCode}
-            </strong>
-            <button
-              type="button"
-              onClick={onCopyLink}
-              className={`retro-btn font-black text-[11px] px-2.5 py-1 rounded-lg ${
-                inviteCopied
-                  ? 'bg-emerald-500 text-emerald-950'
-                  : 'bg-[#facc15] hover:bg-[#fde047] text-[#051c0c]'
-              }`}
-            >
-              {inviteCopied ? '✓ লিংক কপি হয়েছে' : '🔗 লিংক কপি'}
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onToggleLang && (
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="retro-btn bg-[#063016] hover:bg-[#0b4823] text-emerald-100 border border-emerald-400/30 text-[11px] font-black px-2.5 py-1 rounded-lg flex items-center gap-1.5 shadow-sm"
+                title={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+              >
+                <span>{lang === 'bn' ? '🇧🇩 বাংলা' : '🇬🇧 English'}</span>
+                <span className="text-[10px] text-amber-300 font-mono">⇄ {lang === 'bn' ? 'EN' : 'বাংলা'}</span>
+              </button>
+            )}
+            <div className="flex items-center gap-2 retro-inset px-3 py-1.5">
+              <span className="text-[11px] text-emerald-200/80 font-semibold">
+                {lang === 'en' ? 'Room Code:' : 'রুম কোড:'}
+              </span>
+              <strong className="font-mono text-xs sm:text-sm text-[#4ade80] font-bold tracking-wider">
+                {roomCode}
+              </strong>
+              <button
+                type="button"
+                onClick={onCopyLink}
+                className={`retro-btn font-black text-[11px] px-2.5 py-1 rounded-lg ${
+                  inviteCopied
+                    ? 'bg-emerald-500 text-emerald-950'
+                    : 'bg-[#facc15] hover:bg-[#fde047] text-[#051c0c]'
+                }`}
+              >
+                {inviteCopied
+                  ? (lang === 'en' ? '✓ Link Copied' : '✓ লিংক কপি হয়েছে')
+                  : (lang === 'en' ? '🔗 Copy Link' : '🔗 লিংক কপি')}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -127,16 +164,18 @@ export default function LobbyModal({
             <div className="retro-panel-card p-3 sm:p-4">
               <div className="flex items-center justify-between border-b border-emerald-900/15 pb-1.5 mb-2.5">
                 <h2 className="text-xs font-black uppercase tracking-wider text-emerald-900">
-                  👤 আপনার প্রোফাইল ও ৩ডি গুটি
+                  {lang === 'en' ? '👤 Your Profile & 3D Token' : '👤 আপনার প্রোফাইল ও ৩ডি গুটি'}
                 </h2>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-900/10 text-emerald-800">
-                  {isHost ? 'রুম হোস্ট' : 'অতিথি খেলোয়াড়'}
+                  {isHost
+                    ? (lang === 'en' ? 'Room Host' : 'রুম হোস্ট')
+                    : (lang === 'en' ? 'Guest Player' : 'অতিথি খেলোয়াড়')}
                 </span>
               </div>
 
               <div className="mb-3">
                 <label className="text-[11px] font-bold text-emerald-900 block mb-1">
-                  আপনার নাম
+                  {lang === 'en' ? 'Your Name' : 'আপনার নাম'}
                 </label>
                 <input
                   type="text"
@@ -144,24 +183,29 @@ export default function LobbyModal({
                   maxLength={16}
                   onChange={(e) => onUpdateProfile(e.target.value, selectedToken)}
                   className="w-full retro-inset-light px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
-                  placeholder={isHost ? 'কোটিপতি বস' : 'বন্ধু খেলোয়াড়'}
+                  placeholder={
+                    isHost
+                      ? (lang === 'en' ? 'Tycoon Boss' : 'কোটিপতি বস')
+                      : (lang === 'en' ? 'Friend Player' : 'বন্ধু খেলোয়াড়')
+                  }
                 />
               </div>
 
               <div>
                 <label className="text-[11px] font-bold text-emerald-900 block mb-1.5">
-                  আপনার পছন্দের ৩ডি গুটি বেছে নিন
+                  {lang === 'en' ? 'Choose Your 3D Token' : 'আপনার পছন্দের ৩ডি গুটি বেছে নিন'}
                 </label>
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                   {TOKEN_LIST.map((t) => {
                     const active = selectedToken === t.id;
+                    const tokenLabel = getTokenLabel(t.id, lang);
                     return (
                       <button
                         key={t.id}
                         type="button"
                         onClick={() =>
                           onUpdateProfile(
-                            displayedName || (isHost ? 'কোটিপতি বস' : 'বন্ধু খেলোয়াড়'),
+                            displayedName || (isHost ? (lang === 'en' ? 'Tycoon Boss' : 'কোটিপতি বস') : (lang === 'en' ? 'Friend Player' : 'বন্ধু খেলোয়াড়')),
                             t.id
                           )
                         }
@@ -173,7 +217,7 @@ export default function LobbyModal({
                       >
                         <span className="text-xl leading-none">{t.icon}</span>
                         <span className="text-[10px] font-bold truncate max-w-full">
-                          {t.label.split(' ')[0]}
+                          {tokenLabel.split(' ')[0]}
                         </span>
                       </button>
                     );
@@ -185,7 +229,9 @@ export default function LobbyModal({
             <div className="retro-panel-card p-3 sm:p-4 flex-1 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-emerald-900/15 pb-1.5 mb-2.5">
                 <h2 className="text-xs font-black uppercase tracking-wider text-emerald-900">
-                  🎲 খেলোয়াড় তালিকা ({showGuestWaiting ? '...' : `${state.players.length}/6`})
+                  {lang === 'en'
+                    ? `🎲 Players List (${showGuestWaiting ? '...' : `${state.players.length}/6`})`
+                    : `🎲 খেলোয়াড় তালিকা (${showGuestWaiting ? '...' : `${state.players.length}/6`})`}
                 </h2>
                 {isHost ? (
                   <div className="flex items-center gap-1.5">
@@ -198,7 +244,7 @@ export default function LobbyModal({
                         }}
                         className="retro-btn bg-rose-600 hover:bg-rose-500 text-white text-xs font-black px-2.5 py-1 rounded-lg"
                       >
-                        − বট বাদ দিন
+                        {lang === 'en' ? '− Remove Bot' : '− বট বাদ দিন'}
                       </button>
                     )}
                     {state.players.length < 6 && (
@@ -207,7 +253,7 @@ export default function LobbyModal({
                         onClick={onAddBot}
                         className="retro-btn bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black px-3 py-1 rounded-lg"
                       >
-                        + AI বট যোগ করুন
+                        {lang === 'en' ? '+ Add AI Bot' : '+ AI বট যোগ করুন'}
                       </button>
                     )}
                   </div>
@@ -218,14 +264,14 @@ export default function LobbyModal({
                       onClick={onReconnect}
                       className="retro-btn bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black px-2.5 py-1 rounded-lg"
                     >
-                      🔄 পুনরায় সংযোগ
+                      {lang === 'en' ? '🔄 Reconnect' : '🔄 পুনরায় সংযোগ'}
                     </button>
                     <button
                       type="button"
                       onClick={onCreateNewRoom}
                       className="retro-btn bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-black px-2.5 py-1 rounded-lg"
                     >
-                      + নতুন রুম
+                      {lang === 'en' ? '+ New Room' : '+ নতুন রুম'}
                     </button>
                   </div>
                 )}
@@ -235,7 +281,11 @@ export default function LobbyModal({
                 <div className="flex-1 flex flex-col items-center justify-center text-center gap-2.5 py-5 px-3 bg-white/75 border border-emerald-900/15 rounded-xl">
                   <div className="text-2xl">{netStatus === 'error' ? '🔴' : '🟡'}</div>
                   <div className="text-xs sm:text-sm font-black text-emerald-950">
-                    রুম <span className="font-mono text-emerald-700">{roomCode}</span>-এ যোগ দেওয়া হচ্ছে...
+                    {lang === 'en' ? (
+                      <>Joining room <span className="font-mono text-emerald-700">{roomCode}</span>...</>
+                    ) : (
+                      <>রুম <span className="font-mono text-emerald-700">{roomCode}</span>-এ যোগ দেওয়া হচ্ছে...</>
+                    )}
                   </div>
                   <p className="text-[11px] font-semibold text-emerald-900/80 max-w-sm">
                     {netMessage}
@@ -246,14 +296,14 @@ export default function LobbyModal({
                       onClick={onReconnect}
                       className="retro-btn bg-sky-600 hover:bg-sky-500 text-white text-xs font-black px-3 py-1.5 rounded-lg"
                     >
-                      🔄 আবার চেষ্টা করুন
+                      {lang === 'en' ? '🔄 Retry' : '🔄 আবার চেষ্টা করুন'}
                     </button>
                     <button
                       type="button"
                       onClick={onCreateNewRoom}
                       className="retro-btn bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-lg"
                     >
-                      + নিজের রুম বানান
+                      {lang === 'en' ? '+ Host My Own Room' : '+ নিজের রুম বানান'}
                     </button>
                   </div>
                 </div>
@@ -261,6 +311,8 @@ export default function LobbyModal({
                 <div className="space-y-1.5 flex-1">
                   {state.players.map((p) => {
                     const tokenObj = TOKEN_LIST.find((t) => t.id === p.token);
+                    const botIdx = BOT_NAMES.indexOf(p.name);
+                    const pDisplayName = botIdx >= 0 ? getBotName(botIdx, lang) : p.name;
                     return (
                       <div
                         key={p.id}
@@ -274,7 +326,7 @@ export default function LobbyModal({
                             {tokenObj?.icon || '🎩'}
                           </span>
                           <span className="text-xs sm:text-sm font-black text-[#06180c] truncate">
-                            {p.name}
+                            {pDisplayName}
                           </span>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
@@ -283,17 +335,21 @@ export default function LobbyModal({
                                 : 'bg-emerald-700 text-white'
                             }`}
                           >
-                            {p.isBot ? 'AI বট' : p.id === localPlayer?.id ? 'আপনি' : 'খেলোয়াড়'}
+                            {p.isBot
+                              ? (lang === 'en' ? 'AI Bot' : 'AI বট')
+                              : p.id === localPlayer?.id
+                                ? (lang === 'en' ? 'You' : 'আপনি')
+                                : (lang === 'en' ? 'Player' : 'খেলোয়াড়')}
                           </span>
                         </div>
                         {isHost && p.isBot && (
                           <button
                             type="button"
                             onClick={() => onRemovePlayer(p.id)}
-                            title="এই AI বটটি সরিয়ে দিন"
+                            title={lang === 'en' ? 'Remove this AI bot' : 'এই AI বটটি সরিয়ে দিন'}
                             className="retro-btn bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black px-2.5 py-1 rounded-lg flex-shrink-0"
                           >
-                            ✕ বাদ দিন
+                            {lang === 'en' ? '✕ Remove' : '✕ বাদ দিন'}
                           </button>
                         )}
                       </div>
@@ -314,7 +370,7 @@ export default function LobbyModal({
                   type="text"
                   value={joinInput}
                   onChange={(e) => setJoinInput(e.target.value)}
-                  placeholder="বন্ধুর রুম কোড বা লিংক দিন..."
+                  placeholder={lang === 'en' ? "Enter friend's room code or link..." : "বন্ধুর রুম কোড বা লিংক দিন..."}
                   className="flex-1 min-w-[160px] retro-inset-light px-2.5 py-1.5 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
                 />
                 <button
@@ -322,14 +378,18 @@ export default function LobbyModal({
                   disabled={!joinInput.trim()}
                   className="retro-btn bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white text-xs font-black px-3 py-1.5 rounded-lg whitespace-nowrap"
                 >
-                  🚪 রুমে যোগ দিন
+                  {lang === 'en' ? '🚪 Join Room' : '🚪 রুমে যোগ দিন'}
                 </button>
               </form>
 
               <p className="text-[11px] font-semibold text-emerald-900/75 mt-2 leading-relaxed">
                 {isLocalhost
-                  ? '💡 localhost লিংক শুধু এই ডিভাইসের ব্রাউজারে কাজ করে। অন্য ফোন বা বন্ধুদের সাথে খেলতে Vercel-এর লাইভ লিংক অথবা একই Wi-Fi এর IP শেয়ার করুন!'
-                  : '💡 উপরের রুম লিংক বা কোড বন্ধুদের পাঠিয়ে একসাথে খেলুন, অথবা ৬ জন পর্যন্ত AI বটের সাথে খেলুন!'}
+                  ? (lang === 'en'
+                      ? '💡 localhost works on this device only. To play across different phones or with friends, share the live Vercel link or local Wi-Fi IP!'
+                      : '💡 localhost লিংক শুধু এই ডিভাইসের ব্রাউজারে কাজ করে। অন্য ফোন বা বন্ধুদের সাথে খেলতে Vercel-এর লাইভ লিংক অথবা একই Wi-Fi এর IP শেয়ার করুন!')
+                  : (lang === 'en'
+                      ? '💡 Share the room link or code above to play with friends, or play with up to 6 AI bots!'
+                      : '💡 উপরের রুম লিংক বা কোড বন্ধুদের পাঠিয়ে একসাথে খেলুন, অথবা ৬ জন পর্যন্ত AI বটের সাথে খেলুন!')}
               </p>
             </div>
           </div>
@@ -337,11 +397,13 @@ export default function LobbyModal({
           {/* Right Column: House Rules & Start */}
           <div className="md:col-span-5 retro-panel-card p-3 sm:p-4 flex flex-col gap-2.5">
             <h2 className="text-xs font-black uppercase tracking-wider text-emerald-900 border-b border-emerald-900/15 pb-1.5">
-              ⚙️ খেলার নিয়ম ও অপশন
+              {lang === 'en' ? '⚙️ House Rules & Options' : '⚙️ খেলার নিয়ম ও অপশন'}
             </h2>
 
             <div className="flex items-center justify-between text-xs sm:text-sm bg-white/80 border border-emerald-900/15 rounded-xl px-3 py-2">
-              <span className="font-bold text-[#0b2413]">শুরুর টাকা</span>
+              <span className="font-bold text-[#0b2413]">
+                {lang === 'en' ? 'Starting Cash' : 'শুরুর টাকা'}
+              </span>
               <select
                 disabled={!isHost}
                 value={state.rules.startingCash}
@@ -350,38 +412,38 @@ export default function LobbyModal({
                 }
                 className="retro-lcd px-2.5 py-1 text-xs font-mono font-bold focus:outline-none"
               >
-                <option value={1000}>৳1,000 (দ্রুত)</option>
-                <option value={1500}>৳1,500 (ক্লাসিক)</option>
-                <option value={2000}>৳2,000 (ধনী)</option>
-                <option value={2500}>৳2,500 (কোটিপতি)</option>
+                <option value={1000}>{lang === 'en' ? '৳1,000 (Fast)' : '৳1,000 (দ্রুত)'}</option>
+                <option value={1500}>{lang === 'en' ? '৳1,500 (Classic)' : '৳1,500 (ক্লাসিক)'}</option>
+                <option value={2000}>{lang === 'en' ? '৳2,000 (Wealthy)' : '৳2,000 (ধনী)'}</option>
+                <option value={2500}>{lang === 'en' ? '৳2,500 (Tycoon)' : '৳2,500 (কোটিপতি)'}</option>
               </select>
             </div>
 
             {[
               {
                 key: 'doubleRent' as const,
-                title: 'ডাবল ভাড়া (Full Set x2)',
-                desc: 'একই রঙের সব এলাকা কিনলে ২ গুণ ভাড়া',
+                title: lang === 'en' ? 'Double Rent (Full Set x2)' : 'ডাবল ভাড়া (Full Set x2)',
+                desc: lang === 'en' ? 'Double rent when owning full color set' : 'একই রঙের সব এলাকা কিনলে ২ গুণ ভাড়া',
               },
               {
                 key: 'freeParking' as const,
-                title: 'বিশ্রামাগার জ্যাকপট',
-                desc: 'সব ট্যাক্স ও জরিমানা বিশ্রামাগারে জমা হবে',
+                title: lang === 'en' ? 'Free Parking Jackpot' : 'বিশ্রামাগার জ্যাকপট',
+                desc: lang === 'en' ? 'Taxes and fees pool into jackpot' : 'সব ট্যাক্স ও জরিমানা বিশ্রামাগারে জমা হবে',
               },
               {
                 key: 'auctions' as const,
-                title: 'লাইভ নিলাম (Auction)',
-                desc: 'জায়গা না কিনলে নিলামে উঠবে',
+                title: lang === 'en' ? 'Live Auctions' : 'লাইভ নিলাম (Auction)',
+                desc: lang === 'en' ? 'Unbought properties go to auction' : 'জায়গা না কিনলে নিলামে উঠবে',
               },
               {
                 key: 'jailRent' as const,
-                title: 'জেলে থেকেও ভাড়া আদায়',
-                desc: 'জেলে বন্দি থাকলেও ভাড়া পাবেন',
+                title: lang === 'en' ? 'Collect Rent While in Jail' : 'জেলে থেকেও ভাড়া আদায়',
+                desc: lang === 'en' ? 'Earn rent while locked in jail' : 'জেলে বন্দি থাকলেও ভাড়া পাবেন',
               },
               {
                 key: 'goDouble' as const,
-                title: 'যাত্রা শুরু বোনাস (৳৪০০)',
-                desc: 'সরাসরি ঘরে পড়লে ডাবল বোনাস',
+                title: lang === 'en' ? 'GO Landing Bonus (৳400)' : 'যাত্রা শুরু বোনাস (৳৪০০)',
+                desc: lang === 'en' ? 'Double salary when landing on GO' : 'সরাসরি ঘরে পড়লে ডাবল বোনাস',
               },
             ].map((rule) => {
               const checked = state.rules[rule.key];
@@ -416,19 +478,25 @@ export default function LobbyModal({
                     onClick={onStartGame}
                     className="retro-btn w-full bg-gradient-to-r from-[#dc2626] to-[#b91c1c] hover:from-[#ef4444] hover:to-[#dc2626] disabled:opacity-45 disabled:cursor-not-allowed text-[#fde047] font-black py-3 text-sm sm:text-base tracking-wide font-vintage rounded-xl"
                   >
-                    🎲 খেলা শুরু করুন! (চলো জমে যাক!)
+                    {lang === 'en' ? '🎲 START GAME! (Let’s Play!)' : '🎲 খেলা শুরু করুন! (চলো জমে যাক!)'}
                   </button>
                   {state.players.length < 2 && (
                     <p className="text-[11px] font-bold text-rose-700 text-center">
-                      কমপক্ষে ২ জন খেলোয়াড় (বন্ধু বা + AI বট) যোগ করে শুরু করুন।
+                      {lang === 'en'
+                        ? 'Add at least 2 players (friends or + AI bots) to start.'
+                        : 'কমপক্ষে ২ জন খেলোয়াড় (বন্ধু বা + AI বট) যোগ করে শুরু করুন।'}
                     </p>
                   )}
                 </>
               ) : (
                 <div className="retro-inset text-center py-2.5 text-xs text-[#fde047] font-bold px-2">
                   {guestSynced
-                    ? '⏳ রুম হোস্ট খেলা শুরু করার জন্য অপেক্ষা করুন...'
-                    : '🔄 হোস্টের সাথে সংযোগ স্থাপন করা হচ্ছে...'}
+                    ? (lang === 'en'
+                        ? '⏳ Waiting for host to start the game...'
+                        : '⏳ রুম হোস্ট খেলা শুরু করার জন্য অপেক্ষা করুন...')
+                    : (lang === 'en'
+                        ? '🔄 Connecting to host...'
+                        : '🔄 হোস্টের সাথে সংযোগ স্থাপন করা হচ্ছে...')}
                 </div>
               )}
             </div>

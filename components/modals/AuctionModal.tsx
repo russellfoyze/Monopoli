@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { BOARD_TILES, GameState, LiveAuction, TOKEN_LIST } from '@/lib/boardData';
+import { Language, getTileName } from '@/lib/i18n';
 
 interface AuctionModalProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ interface AuctionModalProps {
   state: GameState;
   localPlayerId: string;
   onBid: (increment: number) => void;
+  lang?: Language;
 }
 
 export default function AuctionModal({
@@ -17,6 +19,7 @@ export default function AuctionModal({
   state,
   localPlayerId,
   onBid,
+  lang = 'bn',
 }: AuctionModalProps) {
   if (!isOpen || !auction) return null;
 
@@ -43,10 +46,10 @@ export default function AuctionModal({
             />
             <div className="min-w-0">
               <div className="text-[10px] font-black text-[#fde047] uppercase tracking-wider">
-                🔨 লাইভ জমি নিলাম
+                {lang === 'en' ? '🔨 LIVE PROPERTY AUCTION' : '🔨 লাইভ জমি নিলাম'}
               </div>
               <h3 className="text-base sm:text-lg font-black text-white font-vintage truncate">
-                {tile.name}
+                {getTileName(tile, lang)}
               </h3>
             </div>
           </div>
@@ -76,7 +79,7 @@ export default function AuctionModal({
 
         <div className="p-4 bg-[#0b2517]/60 overflow-y-auto">
           <div className="text-xs text-emerald-100/90 font-bold mb-2.5 flex justify-between items-center">
-            <span>বাজার মূল্য:</span>
+            <span>{lang === 'en' ? 'Market Value:' : 'বাজার মূল্য:'}</span>
             <span className="font-mono text-[#fde047] bg-black/30 px-2 py-0.5 rounded-md">
               ৳{tile.price}
             </span>
@@ -84,7 +87,7 @@ export default function AuctionModal({
 
           <div className="retro-lcd p-4 text-center mb-3.5 rounded-xl">
             <div className="text-[10px] uppercase tracking-wider text-emerald-300/80 font-bold">
-              বর্তমান সর্বোচ্চ দর
+              {lang === 'en' ? 'CURRENT HIGHEST BID' : 'বর্তমান সর্বোচ্চ দর'}
             </div>
             <div className="text-4xl font-mono font-black text-[#4ade80] my-1">
               ৳{auction.bid}
@@ -98,23 +101,28 @@ export default function AuctionModal({
                   >
                     {leaderToken?.icon || '👤'}
                   </span>
-                  <span>সর্বোচ্চ দরদাতা: {leader.name}</span>
+                  <span>
+                    {lang === 'en' ? 'Highest Bidder: ' : 'সর্বোচ্চ দরদাতা: '}
+                    {leader.name}
+                  </span>
                 </>
               ) : (
-                'এখনো কেউ দর হাঁকেনি'
+                lang === 'en' ? 'No bids placed yet' : 'এখনো কেউ দর হাঁকেনি'
               )}
             </div>
           </div>
 
           {isLeading && (
             <div className="bg-emerald-500/15 border border-emerald-400/40 rounded-xl text-emerald-300 text-xs font-black text-center py-2 px-3 mb-3">
-              ✅ আপনিই এখন সর্বোচ্চ দরদাতা!
+              {lang === 'en' ? '✅ You are currently the highest bidder!' : '✅ আপনিই এখন সর্বোচ্চ দরদাতা!'}
             </div>
           )}
 
           {me?.bankrupt ? (
             <div className="bg-rose-500/15 border border-rose-400/35 rounded-xl text-rose-200 text-xs font-bold text-center py-3 px-3 mb-2">
-              💀 আপনি দেউলিয়া হয়ে গেছেন — এখন কেবল লাইভ নিলাম দেখছেন।
+              {lang === 'en'
+                ? '💀 You are bankrupt — spectating live auction.'
+                : '💀 আপনি দেউলিয়া হয়ে গেছেন — এখন কেবল লাইভ নিলাম দেখছেন।'}
             </div>
           ) : (
             <>
@@ -140,7 +148,9 @@ export default function AuctionModal({
                 })}
               </div>
               <div className="text-[11px] text-center text-emerald-100/75 font-semibold">
-                অন্যান্য খেলোয়াড় ও বটরা লাইভ নিলামে অংশ নিচ্ছে
+                {lang === 'en'
+                  ? 'Other players and bots are participating live'
+                  : 'অন্যান্য খেলোয়াড় ও বটরা লাইভ নিলামে অংশ নিচ্ছে'}
               </div>
             </>
           )}

@@ -7,6 +7,7 @@ import {
   getMortgageValue,
   getUnmortgageCost,
 } from '@/lib/gameLogic';
+import { Language, getTileName } from '@/lib/i18n';
 
 interface DeedModalProps {
   tileId: number | null;
@@ -19,6 +20,7 @@ interface DeedModalProps {
     tileId: number,
     action: 'BUILD' | 'SELL_HOUSE' | 'MORTGAGE' | 'UNMORTGAGE'
   ) => void;
+  lang?: Language;
 }
 
 export default function DeedModal({
@@ -29,6 +31,7 @@ export default function DeedModal({
   localPlayerId,
   onTradeWithOwner,
   onModifyProperty,
+  lang = 'bn',
 }: DeedModalProps) {
   if (!isOpen || tileId === null) return null;
   const tile = BOARD_TILES[tileId];
@@ -61,15 +64,18 @@ export default function DeedModal({
       houseCount < 5 &&
       myMoney >= houseCost
   );
+
   const buildDisabledReason =
     tile.type !== 'PROPERTY'
       ? ''
       : isMortgaged
-        ? 'বাড়ি তুলতে আগে বন্ধক ছাড়ান'
+        ? (lang === 'en' ? 'Unmortgage first to build' : 'বাড়ি তুলতে আগে বন্ধক ছাড়ান')
         : !hasFullSet
-          ? `বাড়ি তুলতে এই রঙের সব (${ownedInGroup}/${groupIds.length}) জমি থাকতে হবে`
+          ? (lang === 'en'
+              ? `Need complete set (${ownedInGroup}/${groupIds.length}) to build`
+              : `বাড়ি তুলতে এই রঙের সব (${ownedInGroup}/${groupIds.length}) জমি থাকতে হবে`)
           : myMoney < houseCost
-            ? `বাড়ি তুলতে ৳${houseCost} প্রয়োজন`
+            ? (lang === 'en' ? `Need ৳${houseCost} to build` : `বাড়ি তুলতে ৳${houseCost} প্রয়োজন`)
             : '';
 
   const canTradeOwner = Boolean(
@@ -96,10 +102,10 @@ export default function DeedModal({
           style={{ backgroundColor: tile.color || '#14532d' }}
         >
           <div className="text-[10px] uppercase tracking-widest opacity-90 font-black drop-shadow">
-            জমির দলিল • TITLE DEED
+            {lang === 'en' ? 'TITLE DEED' : 'জমির দলিল • TITLE DEED'}
           </div>
           <h3 className="text-lg sm:text-xl font-black mt-0.5 drop-shadow font-vintage">
-            {tile.name}
+            {getTileName(tile, lang)}
           </h3>
         </div>
 
@@ -107,40 +113,40 @@ export default function DeedModal({
           {tile.type === 'PROPERTY' && tile.rent && (
             <>
               <div className="flex justify-between border-b border-emerald-900/15 pb-1.5 mb-1 px-2">
-                <span>ক্রয়মূল্য</span>
+                <span>{lang === 'en' ? 'Purchase Price' : 'ক্রয়মূল্য'}</span>
                 <strong className="font-mono font-black">৳{tile.price}</strong>
               </div>
               <div className={rowCls(0)}>
-                <span>সাধারণ ভাড়া</span>
+                <span>{lang === 'en' ? 'Rent' : 'সাধারণ ভাড়া'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[0]}</strong>
               </div>
               <div className={rowCls(1)}>
-                <span>১ বাড়ি থাকলে</span>
+                <span>{lang === 'en' ? 'With 1 House' : '১ বাড়ি থাকলে'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[1]}</strong>
               </div>
               <div className={rowCls(2)}>
-                <span>২ বাড়ি থাকলে</span>
+                <span>{lang === 'en' ? 'With 2 Houses' : '২ বাড়ি থাকলে'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[2]}</strong>
               </div>
               <div className={rowCls(3)}>
-                <span>৩ বাড়ি থাকলে</span>
+                <span>{lang === 'en' ? 'With 3 Houses' : '৩ বাড়ি থাকলে'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[3]}</strong>
               </div>
               <div className={rowCls(4)}>
-                <span>৪ বাড়ি থাকলে</span>
+                <span>{lang === 'en' ? 'With 4 Houses' : '৪ বাড়ি থাকলে'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[4]}</strong>
               </div>
               <div className={rowCls(5)}>
-                <span>হোটেল থাকলে</span>
+                <span>{lang === 'en' ? 'With HOTEL' : 'হোটেল থাকলে'}</span>
                 <strong className="font-mono font-black text-rose-700">৳{tile.rent[5]}</strong>
               </div>
               <div className="border-t border-emerald-900/15 my-1.5 pt-1.5 space-y-1 px-2">
                 <div className="flex justify-between">
-                  <span>বাড়ি / হোটেল খরচ</span>
+                  <span>{lang === 'en' ? 'House / Hotel Cost' : 'বাড়ি / হোটেল খরচ'}</span>
                   <strong className="font-mono font-black">৳{tile.houseCost}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span>বন্ধক মূল্য (Mortgage)</span>
+                  <span>{lang === 'en' ? 'Mortgage Value' : 'বন্ধক মূল্য (Mortgage)'}</span>
                   <strong className="font-mono font-black">৳{tile.price / 2}</strong>
                 </div>
               </div>
@@ -150,27 +156,27 @@ export default function DeedModal({
           {tile.type === 'RAILROAD' && tile.rent && (
             <>
               <div className="flex justify-between border-b border-emerald-900/15 pb-1.5 mb-1 px-2">
-                <span>ক্রয়মূল্য</span>
+                <span>{lang === 'en' ? 'Purchase Price' : 'ক্রয়মূল্য'}</span>
                 <strong className="font-mono font-black">৳200</strong>
               </div>
               <div className="flex justify-between px-2 py-0.5">
-                <span>১টি স্টেশন</span>
+                <span>{lang === 'en' ? '1 Station' : '১টি স্টেশন'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[0]}</strong>
               </div>
               <div className="flex justify-between px-2 py-0.5">
-                <span>২টি স্টেশন</span>
+                <span>{lang === 'en' ? '2 Stations' : '২টি স্টেশন'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[1]}</strong>
               </div>
               <div className="flex justify-between px-2 py-0.5">
-                <span>৩টি স্টেশন</span>
+                <span>{lang === 'en' ? '3 Stations' : '৩টি স্টেশন'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[2]}</strong>
               </div>
               <div className="flex justify-between px-2 py-0.5">
-                <span>৪টি স্টেশন</span>
+                <span>{lang === 'en' ? '4 Stations' : '৪টি স্টেশন'}</span>
                 <strong className="font-mono font-black">৳{tile.rent[3]}</strong>
               </div>
               <div className="border-t border-emerald-900/15 mt-1.5 pt-1.5 flex justify-between px-2">
-                <span>বন্ধক মূল্য</span>
+                <span>{lang === 'en' ? 'Mortgage Value' : 'বন্ধক মূল্য'}</span>
                 <strong className="font-mono font-black">৳100</strong>
               </div>
             </>
@@ -179,17 +185,21 @@ export default function DeedModal({
           {tile.type === 'UTILITY' && (
             <>
               <div className="flex justify-between border-b border-emerald-900/15 pb-1.5 mb-1 px-2">
-                <span>ক্রয়মূল্য</span>
+                <span>{lang === 'en' ? 'Purchase Price' : 'ক্রয়মূল্য'}</span>
                 <strong className="font-mono font-black">৳150</strong>
               </div>
               <p className="pt-1 px-2 text-[11px] leading-relaxed">
-                ১টি অফিস থাকলে ভাড়া: ছক্কার <strong className="font-black">৪ গুণ</strong>।
+                {lang === 'en'
+                  ? 'If 1 utility is owned, rent is 4 times amount shown on dice.'
+                  : '১টি অফিস থাকলে ভাড়া: ছক্কার ৪ গুণ।'}
               </p>
               <p className="px-2 text-[11px] leading-relaxed">
-                ২টি অফিস থাকলে ভাড়া: ছক্কার <strong className="font-black">১০ গুণ</strong>।
+                {lang === 'en'
+                  ? 'If both utilities are owned, rent is 10 times amount shown on dice.'
+                  : '২টি অফিস থাকলে ভাড়া: ছক্কার ১০ গুণ।'}
               </p>
               <div className="border-t border-emerald-900/15 mt-1.5 pt-1.5 flex justify-between px-2">
-                <span>বন্ধক মূল্য</span>
+                <span>{lang === 'en' ? 'Mortgage Value' : 'বন্ধক মূল্য'}</span>
                 <strong className="font-mono font-black">৳75</strong>
               </div>
             </>
@@ -197,7 +207,8 @@ export default function DeedModal({
 
           {tile.type !== 'PROPERTY' && tile.type !== 'RAILROAD' && tile.type !== 'UTILITY' && (
             <p className="text-center py-4 text-[#0b2413] font-bold">
-              বিশেষ বোর্ড ঘর: <strong>{tile.name}</strong>
+              {lang === 'en' ? 'Special Board Space: ' : 'বিশেষ বোর্ড ঘর: '}
+              <strong>{getTileName(tile, lang)}</strong>
             </p>
           )}
         </div>
@@ -206,7 +217,7 @@ export default function DeedModal({
           <div className="px-3.5 py-2.5 bg-emerald-950/[0.06] border-t border-emerald-900/15 space-y-2 flex-shrink-0">
             <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#0b2413]">
               <span className="inline-flex items-center gap-1.5">
-                <span>⚡ সম্পত্তি পরিচালনা</span>
+                <span>{lang === 'en' ? '⚡ Manage Property' : '⚡ সম্পত্তি পরিচালনা'}</span>
                 {tile.type === 'PROPERTY' && groupIds.length > 0 && (
                   <span className="inline-flex items-center gap-1 bg-white/80 px-1.5 py-0.5 rounded-full border border-emerald-900/20 text-[10px] font-mono">
                     {groupIds.map((gid) => (
@@ -228,7 +239,7 @@ export default function DeedModal({
                 )}
               </span>
               <span className="font-mono font-black text-emerald-900">
-                হাতে: ৳{myMoney}
+                {lang === 'en' ? `Cash: ৳${myMoney}` : `হাতে: ৳${myMoney}`}
               </span>
             </div>
 
@@ -239,15 +250,19 @@ export default function DeedModal({
                     type="button"
                     disabled={!canBuild}
                     onClick={() => onModifyProperty(tileId, 'BUILD')}
-                    title={buildDisabledReason || 'নতুন বাড়ি বা হোটেল তুলুন'}
+                    title={buildDisabledReason || (lang === 'en' ? 'Build house or hotel' : 'নতুন বাড়ি বা হোটেল তুলুন')}
                     className="retro-btn bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white px-2.5 py-1.5 text-[11px] font-black flex items-center justify-center gap-1"
                   >
-                    <span>+ {houseCount === 4 ? '🏨 হোটেল' : '🏠 বাড়ি তৈরি'}</span>
+                    <span>
+                      + {houseCount === 4
+                        ? (lang === 'en' ? '🏨 Hotel' : '🏨 হোটেল')
+                        : (lang === 'en' ? '🏠 House' : '🏠 বাড়ি তৈরি')}
+                    </span>
                     <span className="font-mono">(৳{houseCost})</span>
                   </button>
                 ) : (
                   <div className="rounded-lg bg-rose-100 border border-rose-300 text-rose-800 px-2 py-1.5 text-[11px] font-black text-center">
-                    🏨 সর্বোচ্চ হোটেল
+                    {lang === 'en' ? '🏨 Max Hotel' : '🏨 সর্বোচ্চ হোটেল'}
                   </div>
                 ))}
 
@@ -257,7 +272,7 @@ export default function DeedModal({
                   onClick={() => onModifyProperty(tileId, 'SELL_HOUSE')}
                   className="retro-btn bg-amber-600 hover:bg-amber-500 text-white px-2.5 py-1.5 text-[11px] font-black flex items-center justify-center gap-1"
                 >
-                  <span>বাড়ি বিক্রি</span>
+                  <span>{lang === 'en' ? 'Sell House' : 'বাড়ি বিক্রি'}</span>
                   <span className="font-mono">(+৳{houseCost / 2})</span>
                 </button>
               )}
@@ -269,14 +284,14 @@ export default function DeedModal({
                   onClick={() => onModifyProperty(tileId, 'MORTGAGE')}
                   title={
                     houseCount > 0
-                      ? 'বন্ধক রাখতে আগে সব বাড়ি বিক্রি করুন'
-                      : `জমি বন্ধক রেখে নগদ ৳${mortgageVal} নিন`
+                      ? (lang === 'en' ? 'Sell all houses first to mortgage' : 'বন্ধক রাখতে আগে সব বাড়ি বিক্রি করুন')
+                      : (lang === 'en' ? `Mortgage for ৳${mortgageVal}` : `জমি বন্ধক রেখে নগদ ৳${mortgageVal} নিন`)
                   }
                   className={`retro-btn bg-slate-700 hover:bg-slate-600 disabled:opacity-45 disabled:cursor-not-allowed text-white px-2.5 py-1.5 text-[11px] font-black flex items-center justify-center gap-1 ${
                     tile.type !== 'PROPERTY' ? 'col-span-2' : ''
                   }`}
                 >
-                  <span>🏦 বন্ধক</span>
+                  <span>{lang === 'en' ? '🏦 Mortgage' : '🏦 বন্ধক'}</span>
                   <span className="font-mono">(+৳{mortgageVal})</span>
                 </button>
               ) : (
@@ -286,14 +301,14 @@ export default function DeedModal({
                   onClick={() => onModifyProperty(tileId, 'UNMORTGAGE')}
                   title={
                     myMoney < unmortgageCost
-                      ? `বন্ধক ছাড়াতে ৳${unmortgageCost} প্রয়োজন`
-                      : 'বন্ধক ছাড়িয়ে আবার ভাড়া চালু করুন'
+                      ? (lang === 'en' ? `Need ৳${unmortgageCost} to unmortgage` : `বন্ধক ছাড়াতে ৳${unmortgageCost} প্রয়োজন`)
+                      : (lang === 'en' ? 'Unmortgage and resume rent' : 'বন্ধক ছাড়িয়ে আবার ভাড়া চালু করুন')
                   }
                   className={`retro-btn bg-sky-600 hover:bg-sky-500 disabled:opacity-45 disabled:cursor-not-allowed text-white px-2.5 py-1.5 text-[11px] font-black flex items-center justify-center gap-1 ${
                     tile.type !== 'PROPERTY' ? 'col-span-2' : ''
                   }`}
                 >
-                  <span>🔓 বন্ধক ছাড়ান</span>
+                  <span>{lang === 'en' ? '🔓 Unmortgage' : '🔓 বন্ধক ছাড়ান'}</span>
                   <span className="font-mono">(-৳{unmortgageCost})</span>
                 </button>
               )}
@@ -305,9 +320,13 @@ export default function DeedModal({
               <p className="text-[10px] font-bold text-emerald-950/75 leading-tight font-bengali">
                 ℹ️{' '}
                 {isMortgaged && myMoney < unmortgageCost
-                  ? `বন্ধক ছাড়াতে হাতে অন্তত ৳${unmortgageCost} থাকতে হবে।`
+                  ? (lang === 'en'
+                      ? `Must have at least ৳${unmortgageCost} to unmortgage.`
+                      : `বন্ধক ছাড়াতে হাতে অন্তত ৳${unmortgageCost} থাকতে হবে।`)
                   : !isMortgaged && houseCount > 0
-                    ? 'বন্ধক রাখতে চাইলে আগে বাড়িগুলো বিক্রি করুন।'
+                    ? (lang === 'en'
+                        ? 'Sell houses before mortgaging property.'
+                        : 'বন্ধক রাখতে চাইলে আগে বাড়িগুলো বিক্রি করুন।')
                     : buildDisabledReason}
               </p>
             )}
@@ -318,23 +337,27 @@ export default function DeedModal({
           <div className="min-w-0 flex-1">
             {owner ? (
               <span className="flex flex-wrap items-center gap-1">
-                <span>মালিক:</span>
+                <span>{lang === 'en' ? 'Owner:' : 'মালিক:'}</span>
                 <span>{ownerToken?.icon || '👤'}</span>
                 <span className="truncate max-w-[110px]" style={{ color: owner.color }}>
                   {owner.name}
                 </span>
                 {isMortgaged ? (
-                  <span className="text-rose-700">(বন্ধক)</span>
+                  <span className="text-rose-700">{lang === 'en' ? '(Mortgaged)' : '(বন্ধক)'}</span>
                 ) : houseCount === 5 ? (
-                  <span>• 🏨 হোটেল</span>
+                  <span>• {lang === 'en' ? '🏨 Hotel' : '🏨 হোটেল'}</span>
                 ) : houseCount > 0 ? (
                   <span>• 🏠 {houseCount}</span>
                 ) : null}
               </span>
             ) : tile.price > 0 ? (
-              <span className="text-emerald-800 font-black">মালিকহীন — উন্মুক্ত!</span>
+              <span className="text-emerald-800 font-black">
+                {lang === 'en' ? 'Unowned — For Sale!' : 'মালিকহীন — উন্মুক্ত!'}
+              </span>
             ) : (
-              <span className="text-emerald-800">বাংলা মনোপলি বোর্ড</span>
+              <span className="text-emerald-800">
+                {lang === 'en' ? 'Bangla Monopoly Board' : 'বাংলা মনোপলি বোর্ড'}
+              </span>
             )}
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -346,14 +369,14 @@ export default function DeedModal({
                 }}
                 className="retro-btn bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 font-black text-[11px]"
               >
-                🤝 চুক্তি
+                {lang === 'en' ? '🤝 Trade' : '🤝 চুক্তি'}
               </button>
             )}
             <button
               onClick={onClose}
               className="retro-btn bg-emerald-900 hover:bg-emerald-800 text-amber-300 px-3 py-1 font-black text-xs"
             >
-              বন্ধ ✕
+              {lang === 'en' ? 'Close ✕' : 'বন্ধ ✕'}
             </button>
           </div>
         </div>

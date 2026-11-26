@@ -39,6 +39,7 @@ import {
   advanceTurnState,
 } from '@/lib/gameLogic';
 import { soundEngine } from '@/lib/soundEngine';
+import { Language, getTileName, getTileShort, getTokenLabel, t } from '@/lib/i18n';
 
 const INITIAL_RULES: HouseRules = {
   startingCash: 1000,
@@ -218,6 +219,31 @@ export default function GameClient() {
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
+  const [lang, setLang] = useState<Language>('bn');
+
+  // Load saved language preference from localStorage
+  useEffect(() => {
+    try {
+      const savedLang = localStorage.getItem('bn_mono_lang');
+      if (savedLang === 'en' || savedLang === 'bn') {
+        setLang(savedLang);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleToggleLang = useCallback(() => {
+    setLang((prev) => {
+      const next: Language = prev === 'bn' ? 'en' : 'bn';
+      try {
+        localStorage.setItem('bn_mono_lang', next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const cameraMenuRef = useRef<HTMLDivElement | null>(null);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -2654,7 +2680,7 @@ export default function GameClient() {
           setIsCameraMenuOpen((v) => !v);
           setIsOptionsMenuOpen(false);
         }}
-        title="ক্যামেরা ভিউ পরিবর্তন করুন"
+        title={lang === 'en' ? 'Change camera view' : 'ক্যামেরা ভিউ পরিবর্তন করুন'}
         className={`retro-btn px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-black flex items-center gap-1 whitespace-nowrap ${
           isCameraMenuOpen
             ? 'bg-[#facc15] text-[#051c0c]'
@@ -2666,10 +2692,10 @@ export default function GameClient() {
         </span>
         <span className={align === 'left' ? 'inline' : 'hidden sm:inline'}>
           {cameraPreset === 'top'
-            ? 'উপর'
+            ? (lang === 'en' ? 'Top' : 'উপর')
             : cameraPreset === 'follow'
-            ? 'ফলো'
-            : 'ক্লাসিক'}
+            ? (lang === 'en' ? 'Follow' : 'ফলো')
+            : (lang === 'en' ? 'Classic' : 'ক্লাসিক')}
         </span>
         <span className="text-[9px]">▾</span>
       </button>
@@ -2681,7 +2707,7 @@ export default function GameClient() {
           }`}
         >
           <div className="text-[10px] font-black text-[#fde047] px-1 border-b border-[#2b6b3e]/50 pb-0.5">
-            📷 ক্যামেরা ভিউ
+            {lang === 'en' ? '📷 Camera View' : '📷 ক্যামেরা ভিউ'}
           </div>
           <button
             type="button"
@@ -2695,7 +2721,7 @@ export default function GameClient() {
                 : 'bg-[#173a22] hover:bg-[#235232] text-emerald-100'
             }`}
           >
-            🎥 ক্লাসিক বোর্ড
+            {lang === 'en' ? '🎥 Classic 3D' : '🎥 ক্লাসিক বোর্ড'}
           </button>
           <button
             type="button"
@@ -2709,7 +2735,7 @@ export default function GameClient() {
                 : 'bg-[#173a22] hover:bg-[#235232] text-emerald-100'
             }`}
           >
-            🛰️ উপর থেকে
+            {lang === 'en' ? '🛰️ Top-Down' : '🛰️ উপর থেকে'}
           </button>
           <button
             type="button"
@@ -2723,7 +2749,7 @@ export default function GameClient() {
                 : 'bg-[#173a22] hover:bg-[#235232] text-emerald-100'
             }`}
           >
-            🎯 গুটি ফলো {cameraPreset === 'follow' ? '(ON)' : ''}
+            {lang === 'en' ? '🎯 Token Follow' : '🎯 গুটি ফলো'} {cameraPreset === 'follow' ? '(ON)' : ''}
           </button>
         </div>
       )}
@@ -2738,7 +2764,7 @@ export default function GameClient() {
           setIsOptionsMenuOpen((v) => !v);
           setIsCameraMenuOpen(false);
         }}
-        title="রুম, শব্দ ও খেলার অপশন"
+        title={lang === 'en' ? 'Room, audio & game options' : 'রুম, শব্দ ও খেলার অপশন'}
         className={`retro-btn px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-black flex items-center gap-1 whitespace-nowrap ${
           isOptionsMenuOpen
             ? 'bg-[#facc15] text-[#051c0c]'
@@ -2746,7 +2772,9 @@ export default function GameClient() {
         }`}
       >
         <span>⚙️</span>
-        <span className={align === 'left' ? 'inline' : 'hidden sm:inline'}>অপশন</span>
+        <span className={align === 'left' ? 'inline' : 'hidden sm:inline'}>
+          {lang === 'en' ? 'Options' : 'অপশন'}
+        </span>
       </button>
 
       {isOptionsMenuOpen && (
@@ -2756,11 +2784,24 @@ export default function GameClient() {
           }`}
         >
           <div className="flex items-center justify-between border-b border-[#2b6b3e]/60 pb-1.5">
-            <span className="font-black text-[#fde047]">⚙️ খেলার অপশন</span>
+            <span className="font-black text-[#fde047]">
+              {lang === 'en' ? '⚙️ Game Options' : '⚙️ খেলার অপশন'}
+            </span>
             <span className="retro-lcd px-1.5 py-0.5 text-[10px] font-mono font-bold">
-              রুম: {roomCode}
+              {lang === 'en' ? `Room: ${roomCode}` : `রুম: ${roomCode}`}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={handleToggleLang}
+            className="retro-btn bg-[#0d3d1f] hover:bg-[#15542c] text-amber-300 font-bold px-2.5 py-1.5 text-xs text-left flex items-center justify-between border border-emerald-400/30"
+          >
+            <span>🌐 {lang === 'en' ? 'Language: English' : 'ভাষা: বাংলা'}</span>
+            <span className="text-[10px] text-white bg-black/40 px-1.5 py-0.5 rounded">
+              {lang === 'en' ? 'বাংলায় রূপান্তর' : 'Switch to EN'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -2770,7 +2811,7 @@ export default function GameClient() {
             }}
             className="retro-btn bg-[#facc15] hover:bg-[#fde047] text-[#051c0c] font-black px-2.5 py-1.5 text-xs text-left flex items-center justify-between"
           >
-            <span>🔗 বন্ধুদের আমন্ত্রণ লিংক কপি</span>
+            <span>{lang === 'en' ? '🔗 Copy Friends Invite Link' : '🔗 বন্ধুদের আমন্ত্রণ লিংক কপি'}</span>
           </button>
 
           <button
@@ -2782,34 +2823,42 @@ export default function GameClient() {
             }}
             className="retro-btn bg-[#173a22] hover:bg-[#235232] text-emerald-100 font-bold px-2.5 py-1.5 text-xs text-left flex items-center justify-between"
           >
-            <span>{soundEnabled ? '🔊 সাউন্ড চালু আছে' : '🔇 সাউন্ড বন্ধ আছে'}</span>
-            <span className="text-[10px] text-[#fde047]">বদলান</span>
+            <span>
+              {lang === 'en'
+                ? (soundEnabled ? '🔊 Sound: ON' : '🔇 Sound: OFF')
+                : (soundEnabled ? '🔊 সাউন্ড চালু আছে' : '🔇 সাউন্ড বন্ধ আছে')}
+            </span>
+            <span className="text-[10px] text-[#fde047]">{lang === 'en' ? 'Toggle' : 'বদলান'}</span>
           </button>
 
           <div className="retro-inset p-2 space-y-1 text-[10px] text-emerald-100">
-            <div className="font-black text-[#fde047]">📜 চালু থাকা নিয়ম:</div>
+            <div className="font-black text-[#fde047]">
+              {lang === 'en' ? '📜 Active Rules:' : '📜 চালু থাকা নিয়ম:'}
+            </div>
             <div className="flex flex-wrap gap-1">
               <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
-                শুরু ৳{state.rules.startingCash}
+                {lang === 'en' ? `Start ৳${state.rules.startingCash}` : `শুরু ৳${state.rules.startingCash}`}
               </span>
               {state.rules.doubleRent && (
                 <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
-                  ডাবল ভাড়া
+                  {lang === 'en' ? 'Double Rent' : 'ডাবল ভাড়া'}
                 </span>
               )}
               {state.rules.freeParking && (
                 <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
-                  বিশ্রামাগার পট
+                  {lang === 'en' ? 'Jackpot Pot' : 'বিশ্রামাগার পট'}
                 </span>
               )}
               {state.rules.auctions && (
                 <span className="bg-[#14532d] px-1.5 py-0.5 border border-black">
-                  লাইভ নিলাম
+                  {lang === 'en' ? 'Live Auction' : 'লাইভ নিলাম'}
                 </span>
               )}
             </div>
             <div className="text-emerald-300/85 pt-0.5">
-              💡 বোর্ডের যেকোনো ঘরে ক্লিক করলে জমির দলিল দেখা যাবে।
+              {lang === 'en'
+                ? '💡 Click any board space to view title deed.'
+                : '💡 বোর্ডের যেকোনো ঘরে ক্লিক করলে জমির দলিল দেখা যাবে।'}
             </div>
           </div>
 
@@ -2822,7 +2871,7 @@ export default function GameClient() {
               }}
               className="retro-btn bg-[#991b1b] hover:bg-[#b91c1c] text-white font-black px-2.5 py-1.5 text-xs"
             >
-              🔄 লবিতে ফিরুন / নতুন খেলা
+              {lang === 'en' ? '🔄 Return to Lobby / New Game' : '🔄 লবিতে ফিরুন / নতুন খেলা'}
             </button>
           )}
         </div>
@@ -2853,7 +2902,7 @@ export default function GameClient() {
               onClick={onBankruptClicked}
               className={`retro-btn bg-[#991b1b] hover:bg-[#b91c1c] text-[#fde047] font-black px-3 py-1.5 text-xs ${wCls}`}
             >
-              🏳️ দেউলিয়া ঘোষণা
+              {lang === 'en' ? '🏳️ Declare Bankrupt' : '🏳️ দেউলিয়া ঘোষণা'}
             </button>
           ) : (
             <button
@@ -2861,7 +2910,7 @@ export default function GameClient() {
               disabled={isAnimating}
               className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${wCls}`}
             >
-              🎲 ছক্কা চালুন
+              {lang === 'en' ? '🎲 Roll Dice' : '🎲 ছক্কা চালুন'}
             </button>
           )
         )}
@@ -2873,7 +2922,7 @@ export default function GameClient() {
                 onClick={handleJailPay}
                 className="retro-btn bg-[#d97706] hover:bg-[#f59e0b] text-white font-black px-2 py-1.5 text-[11px]"
               >
-                🔓 জামিন (৳50)
+                {lang === 'en' ? '🔓 Bail (৳50)' : '🔓 জামিন (৳50)'}
               </button>
             )}
             {curPlayer.jailCards > 0 && (
@@ -2881,7 +2930,7 @@ export default function GameClient() {
                 onClick={handleJailUseCard}
                 className="retro-btn bg-[#4338ca] hover:bg-[#4f46e5] text-white font-black px-2 py-1.5 text-[11px]"
               >
-                🎫 জেল কার্ড
+                {lang === 'en' ? '🎫 Jail Card' : '🎫 জেল কার্ড'}
               </button>
             )}
           </div>
@@ -2894,14 +2943,18 @@ export default function GameClient() {
                 onClick={onBuyClicked}
                 className={`retro-btn bg-[#15803d] hover:bg-[#16a34a] text-white font-black px-2.5 py-1.5 text-xs ${wCls}`}
               >
-                কিনুন: {curTile.short} (৳{curTile.price})
+                {lang === 'en'
+                  ? `Buy: ${getTileShort(curTile, lang)} (৳${curTile.price})`
+                  : `কিনুন: ${curTile.short} (৳${curTile.price})`}
               </button>
             )}
             <button
               onClick={onPassClicked}
               className={`retro-btn bg-[#facc15] hover:bg-[#fde047] text-[#041208] font-black px-2.5 py-1.5 text-xs ${wCls}`}
             >
-              {state.rules.auctions ? '🔨 নিলাম' : '⏭️ পাস'}
+              {state.rules.auctions
+                ? (lang === 'en' ? '🔨 Auction' : '🔨 নিলাম')
+                : (lang === 'en' ? '⏭️ Pass' : '⏭️ পাস')}
             </button>
           </div>
         )}
@@ -2913,14 +2966,14 @@ export default function GameClient() {
                 onClick={onBankruptClicked}
                 className={`retro-btn bg-[#991b1b] hover:bg-[#b91c1c] text-[#fde047] font-black px-3 py-1.5 text-xs ${wCls}`}
               >
-                🏳️ দেউলিয়া ঘোষণা
+                {lang === 'en' ? '🏳️ Declare Bankrupt' : '🏳️ দেউলিয়া ঘোষণা'}
               </button>
             ) : (
               <button
                 onClick={onEndTurnClicked}
                 className={`retro-btn bg-[#16a34a] hover:bg-[#22c55e] text-white font-black px-3 sm:px-4 py-1.5 text-xs ${wCls}`}
               >
-                পালা শেষ ⏭️
+                {lang === 'en' ? 'End Turn ⏭️' : 'পালা শেষ ⏭️'}
               </button>
             )}
           </>
@@ -3127,7 +3180,7 @@ export default function GameClient() {
               isTurn && !p.bankrupt ? 'ring-2 ring-amber-300/80' : ''
             }`}
             style={{ backgroundColor: p.color }}
-            title={`${p.name} (${tokenObj?.label || ''})${p.inJail ? ' • জেলে বন্দি' : ''}`}
+            title={`${p.name} (${getTokenLabel(p.token, lang)})${p.inJail ? (lang === 'en' ? ' • In Jail' : ' • জেলে বন্দি') : ''}`}
           >
             <span>{tokenObj?.icon || '👤'}</span>
           </div>
@@ -3140,14 +3193,14 @@ export default function GameClient() {
               {p.inJail && !p.bankrupt && (
                 <span
                   className="text-[8px] font-black px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 flex-shrink-0 whitespace-nowrap"
-                  title="জেলে বন্দি"
+                  title={lang === 'en' ? 'In Jail' : 'জেলে বন্দি'}
                 >
-                  🔒{sidebarCard ? ' জেল' : ''}
+                  🔒{sidebarCard ? (lang === 'en' ? ' Jail' : ' জেল') : ''}
                 </span>
               )}
               {isMe && (
                 <span className="text-[8px] font-black uppercase px-1 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 flex-shrink-0">
-                  আপনি
+                  {lang === 'en' ? 'YOU' : 'আপনি'}
                 </span>
               )}
               {isTurn && !p.bankrupt && (
@@ -3180,7 +3233,7 @@ export default function GameClient() {
               </span>
               {sidebarCard && posTile && !p.bankrupt && (
                 <span className="text-[9px] text-emerald-200/75 truncate min-w-0">
-                  • 📍{posTile.short}
+                  • 📍{getTileShort(posTile, lang)}
                 </span>
               )}
             </div>
@@ -3300,6 +3353,7 @@ export default function GameClient() {
         ref={canvasRef}
         state={state}
         cameraPreset={cameraPreset}
+        lang={lang}
         onTileClick={(tid) => setInspectedTileId(tid)}
       />
 
@@ -3320,6 +3374,8 @@ export default function GameClient() {
         guestSynced={guestSynced}
         inviteCopied={inviteCopied}
         isLocalhost={isLocalhostOrigin}
+        lang={lang}
+        onToggleLang={handleToggleLang}
         onUpdateProfile={handleUpdateProfile}
         onAddBot={handleAddBot}
         onRemovePlayer={handleRemovePlayer}
@@ -3342,15 +3398,23 @@ export default function GameClient() {
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5">
                     <span className="bg-gradient-to-br from-[#fde047] to-[#eab308] text-[#7f1d1d] font-black px-2 py-0.5 rounded-lg text-[11px] shadow-sm vintage-title whitespace-nowrap">
-                      বাংলা মনোপলি
+                      {lang === 'en' ? 'MONOPOLY' : 'বাংলা মনোপলি'}
                     </span>
                     <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-emerald-400/15 text-emerald-300 border border-emerald-400/25">
                       3D
                     </span>
+                    <button
+                      type="button"
+                      onClick={handleToggleLang}
+                      className="retro-btn bg-[#063016] hover:bg-[#0b4823] text-emerald-100 border border-emerald-400/30 text-[10px] font-black px-1.5 py-0.5 rounded-md flex items-center gap-0.5 shadow-sm"
+                      title={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+                    >
+                      <span>{lang === 'bn' ? '🇬🇧 EN' : '🇧🇩 BN'}</span>
+                    </button>
                   </div>
                   {state.rules.freeParking && (
                     <span
-                      title="বিশ্রামাগারে জমা টাকা"
+                      title={lang === 'en' ? 'Jackpot pot' : 'বিশ্রামাগারে জমা টাকা'}
                       className={`retro-lcd px-2 py-0.5 font-mono font-bold text-[10px] whitespace-nowrap rounded-full ${
                         state.freeParkingPot > 0 ? 'text-amber-300 border-amber-400/40' : ''
                       }`}
@@ -3367,8 +3431,8 @@ export default function GameClient() {
                     style={{ backgroundColor: curPlayer?.color || '#facc15' }}
                   />
                   <span className="truncate flex-1">
-                    {curPlayer?.name} • {curTile?.short || curTile?.name}
-                    {curPlayer?.inJail ? ' 🔒' : ''}
+                    {curPlayer?.name} • {curTile ? getTileShort(curTile, lang) : ''}
+                    {curPlayer?.inJail ? (lang === 'en' ? ' 🔒 In Jail' : ' 🔒') : ''}
                   </span>
                 </div>
 
@@ -3391,10 +3455,10 @@ export default function GameClient() {
                   type="button"
                   onClick={() => setIsChatOpen(true)}
                   className="w-full retro-panel-dark px-2.5 py-1.5 text-[10px] text-emerald-100 flex items-start gap-1.5 hover:border-amber-400/50 text-left leading-snug"
-                  title="খেলার সব খবর দেখতে ক্লিক করুন"
+                  title={lang === 'en' ? 'Click to view all game events' : 'খেলার সব খবর দেখতে ক্লিক করুন'}
                 >
                   <span className="text-amber-300 font-mono font-black flex-shrink-0">
-                    পালা {state.turnNumber}:
+                    {lang === 'en' ? `Turn ${state.turnNumber}:` : `পালা ${state.turnNumber}:`}
                   </span>
                   <span className="line-clamp-2 font-bengali">{logs[0]}</span>
                 </button>
@@ -3422,14 +3486,16 @@ export default function GameClient() {
                   <button
                     type="button"
                     onClick={copyRoomInviteLink}
-                    title="রুম লিংক কপি করুন"
+                    title={lang === 'en' ? 'Copy room link' : 'রুম লিংক কপি করুন'}
                     className={`retro-btn px-2 py-1 text-[10px] font-black rounded-lg ${
                       inviteCopied
                         ? 'bg-emerald-500 text-emerald-950'
                         : 'bg-amber-400 hover:bg-amber-300 text-[#051c0c]'
                     }`}
                   >
-                    {inviteCopied ? '✓ কপি হয়েছে' : '🔗 আমন্ত্রণ'}
+                    {inviteCopied
+                      ? (lang === 'en' ? '✓ Copied' : '✓ কপি হয়েছে')
+                      : (lang === 'en' ? '🔗 Invite' : '🔗 আমন্ত্রণ')}
                   </button>
                   <button
                     type="button"
@@ -3438,7 +3504,7 @@ export default function GameClient() {
                       setSoundEnabled(n);
                       soundEngine.setEnabled(n);
                     }}
-                    title="সাউন্ড চালু / বন্ধ"
+                    title={lang === 'en' ? 'Toggle Sound' : 'সাউন্ড চালু / বন্ধ'}
                     className="retro-btn bg-emerald-900/90 hover:bg-emerald-700 text-white px-2 py-1 text-[10px] rounded-lg"
                   >
                     {soundEnabled ? '🔊' : '🔇'}
@@ -3466,7 +3532,7 @@ export default function GameClient() {
                   type="button"
                   onClick={() => setInspectedTileId(curTile.id)}
                   className="retro-panel-dark p-2 text-left hover:border-amber-400/50 transition group w-full"
-                  title="সম্পূর্ণ দলিল দেখতে ক্লিক করুন"
+                  title={lang === 'en' ? 'Click to view full title deed' : 'সম্পূর্ণ দলিল দেখতে ক্লিক করুন'}
                 >
                   <div className="flex items-center gap-2">
                     <span
@@ -3475,18 +3541,18 @@ export default function GameClient() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-[9px] uppercase tracking-wider text-emerald-300/80 font-bold flex justify-between">
-                        <span>বর্তমান অবস্থান</span>
-                        <span className="group-hover:text-amber-300">দলিল ↗</span>
+                        <span>{lang === 'en' ? 'CURRENT SPACE' : 'বর্তমান অবস্থান'}</span>
+                        <span className="group-hover:text-amber-300">{lang === 'en' ? 'Deed ↗' : 'দলিল ↗'}</span>
                       </div>
                       <div className="text-xs font-black text-white truncate font-bengali">
-                        {curTile.name}
+                        {getTileName(curTile, lang)}
                       </div>
                       <div className="text-[10px] text-emerald-200/85 font-mono">
                         {curTileOwner
-                          ? `মালিক: ${curTileOwner.name}`
+                          ? `${lang === 'en' ? 'Owner: ' : 'মালিক: '}${curTileOwner.name}`
                           : curTile.price > 0
-                          ? `মূল্য: ৳${curTile.price} • উন্মুক্ত`
-                          : 'বোর্ড স্পেশাল ঘর'}
+                          ? `${lang === 'en' ? 'Price: ' : 'মূল্য: '}৳${curTile.price} • ${lang === 'en' ? 'Available' : 'উন্মুক্ত'}`
+                          : (lang === 'en' ? 'Board Special Space' : 'বোর্ড স্পেশাল ঘর')}
                       </div>
                     </div>
                   </div>
@@ -3498,16 +3564,17 @@ export default function GameClient() {
                 <div className="flex items-center justify-between border-b border-emerald-400/15 pb-1.5">
                   <div>
                     <div className="text-[10px] font-black text-amber-300">
-                      🎲 পালা {state.turnNumber}
+                      🎲 {lang === 'en' ? `Turn ${state.turnNumber}` : `পালা ${state.turnNumber}`}
                     </div>
                     <div className="text-[10px] font-mono text-emerald-200/80">
                       {hasRolled ? (
                         <>
-                          মোট: {state.dice[0] + state.dice[1]}
-                          {state.dice[0] === state.dice[1] ? ' • ডাবল!' : ''}
+                          {lang === 'en' ? 'Total: ' : 'মোট: '}
+                          {state.dice[0] + state.dice[1]}
+                          {state.dice[0] === state.dice[1] ? (lang === 'en' ? ' • Doubles!' : ' • ডাবল!') : ''}
                         </>
                       ) : (
-                        'চালার জন্য প্রস্তুত'
+                        lang === 'en' ? 'Ready to roll' : 'চালার জন্য প্রস্তুত'
                       )}
                     </div>
                   </div>
@@ -3524,17 +3591,21 @@ export default function GameClient() {
               <div className="retro-panel-dark p-2 grid grid-cols-2 gap-1.5">
                 <button
                   onClick={() => setIsPropsModalOpen(true)}
-                  title="আপনার সম্পত্তি ও বাড়ি নির্মাণ"
+                  title={lang === 'en' ? 'Your properties & building' : 'আপনার সম্পত্তি ও বাড়ি নির্মাণ'}
                   className="retro-btn bg-emerald-800/80 hover:bg-emerald-600 text-amber-300 font-black px-1.5 py-2 text-[11px] flex items-center justify-center gap-1"
                 >
                   <span>🏠</span>
-                  <span>সম্পত্তি ({myPropCount})</span>
+                  <span>{lang === 'en' ? `Props (${myPropCount})` : `সম্পত্তি (${myPropCount})`}</span>
                 </button>
 
                 <button
                   onClick={() => openTradeWith(null, null)}
                   disabled={Boolean(localPlayer?.bankrupt)}
-                  title={localPlayer?.bankrupt ? 'দেউলিয়া হওয়ার পর চুক্তি বন্ধ' : 'জমি বেচাকেনা ও চুক্তি'}
+                  title={
+                    localPlayer?.bankrupt
+                      ? (lang === 'en' ? 'Trading disabled while bankrupt' : 'দেউলিয়া হওয়ার পর চুক্তি বন্ধ')
+                      : (lang === 'en' ? 'Trade & Property Deals' : 'জমি বেচাকেনা ও চুক্তি')
+                  }
                   className={`relative retro-btn font-black px-1.5 py-2 text-[11px] flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
                     incomingTrade
                       ? 'bg-amber-400 text-slate-950 animate-pulse'
@@ -3542,7 +3613,7 @@ export default function GameClient() {
                   }`}
                 >
                   <span>🤝</span>
-                  <span>চুক্তি</span>
+                  <span>{lang === 'en' ? 'Trade' : 'চুক্তি'}</span>
                   {incomingTrade && (
                     <span className="bg-rose-600 text-white text-[9px] px-1.5 rounded-full">
                       ১
@@ -3553,7 +3624,7 @@ export default function GameClient() {
                 <button
                   type="button"
                   onClick={() => setIsChatOpen((prev) => !prev)}
-                  title="মেসেজ ও খেলার খবর"
+                  title={lang === 'en' ? 'Messages & game event logs' : 'মেসেজ ও খেলার খবর'}
                   className={`relative retro-btn px-1.5 py-2 text-[11px] font-black flex items-center justify-center gap-1 ${
                     isChatOpen
                       ? 'bg-amber-400 text-slate-950'
@@ -3561,7 +3632,7 @@ export default function GameClient() {
                   }`}
                 >
                   <span>💬</span>
-                  <span>আড্ডা</span>
+                  <span>{lang === 'en' ? 'Chat' : 'আড্ডা'}</span>
                   {unreadChatCount > 0 && (
                     <span className="bg-rose-600 text-white text-[9px] font-mono font-black px-1.5 rounded-full leading-tight">
                       {unreadChatCount}
@@ -3570,10 +3641,11 @@ export default function GameClient() {
                 </button>
 
                 <SoundboardBar
+                  lang={lang}
                   onTriggerSound={(key) => {
                     triggerPlayerBubble(
                       localPlayerId,
-                      MEME_BUBBLE_LABELS[key] || '🎵 সাউন্ড!',
+                      MEME_BUBBLE_LABELS[key] || (lang === 'en' ? '🎵 Sound!' : '🎵 সাউন্ড!'),
                       'sfx'
                     );
                     broadcastToPeers({ type: 'MEME_SFX', key, senderId: localPlayerId });
@@ -3596,15 +3668,23 @@ export default function GameClient() {
             <div className="relative z-30 retro-panel-dark pointer-events-auto flex items-center justify-between gap-1 px-2 py-1">
               <div className="flex items-center gap-1 min-w-0 flex-1">
                 <span className="bg-gradient-to-br from-[#fde047] to-[#eab308] text-[#7f1d1d] font-black px-1.5 py-0.5 rounded-md text-[10px] vintage-title whitespace-nowrap flex-shrink-0">
-                  বাংলা মনোপলি
+                  {lang === 'en' ? 'MONOPOLY' : 'বাংলা মনোপলি'}
                 </span>
                 <span className="retro-inset px-1.5 py-0.5 text-[10px] font-black text-amber-200 truncate font-bengali">
-                  ► {curPlayer?.name}: {curTile?.short || curTile?.name}
-                  {curPlayer?.inJail ? ' 🔒' : ''} ◄
+                  ► {curPlayer?.name}: {curTile ? getTileShort(curTile, lang) : ''}
+                  {curPlayer?.inJail ? (lang === 'en' ? ' 🔒 Jail' : ' 🔒') : ''} ◄
                 </span>
               </div>
 
               <div className="flex items-center gap-1 flex-shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleLang}
+                  className="retro-btn bg-[#063016] hover:bg-[#0b4823] text-emerald-100 border border-emerald-400/30 text-[10px] font-black px-1.5 py-0.5 rounded-md"
+                  title={lang === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
+                >
+                  <span>{lang === 'bn' ? '🇬🇧 EN' : '🇧🇩 BN'}</span>
+                </button>
                 {state.rules.freeParking && (
                   <span className="retro-lcd px-1.5 py-0.5 font-mono font-bold text-[10px] whitespace-nowrap">
                     🪑 ৳{state.freeParkingPot}
@@ -3658,7 +3738,7 @@ export default function GameClient() {
                 className="pointer-events-auto bg-[#071c10]/85 backdrop-blur-md border border-emerald-400/25 rounded-full px-3 py-0.5 text-[10px] text-emerald-100 max-w-[90vw] truncate flex items-center gap-1.5 hover:border-amber-400/50"
               >
                 <span className="text-amber-300 font-mono font-black flex-shrink-0">
-                  পালা {state.turnNumber}:
+                  {lang === 'en' ? `Turn ${state.turnNumber}:` : `পালা ${state.turnNumber}:`}
                 </span>
                 <span className="truncate font-bengali">{logs[0]}</span>
               </button>
@@ -3681,10 +3761,11 @@ export default function GameClient() {
               </button>
 
               <SoundboardBar
+                lang={lang}
                 onTriggerSound={(key) => {
                   triggerPlayerBubble(
                     localPlayerId,
-                    MEME_BUBBLE_LABELS[key] || '🎵 সাউন্ড!',
+                    MEME_BUBBLE_LABELS[key] || (lang === 'en' ? '🎵 Sound!' : '🎵 সাউন্ড!'),
                     'sfx'
                   );
                   broadcastToPeers({ type: 'MEME_SFX', key, senderId: localPlayerId });
@@ -3701,6 +3782,7 @@ export default function GameClient() {
 
               <button
                 onClick={() => setIsPropsModalOpen(true)}
+                title={lang === 'en' ? 'Properties' : 'সম্পত্তি'}
                 className="retro-btn bg-emerald-800/80 text-amber-300 font-black px-2 py-1.5 text-xs flex items-center gap-1"
               >
                 <span>🏠</span>
@@ -3710,7 +3792,11 @@ export default function GameClient() {
               <button
                 onClick={() => openTradeWith(null, null)}
                 disabled={Boolean(localPlayer?.bankrupt)}
-                title={localPlayer?.bankrupt ? 'দেউলিয়া হওয়ার পর চুক্তি বন্ধ' : 'চুক্তি'}
+                title={
+                  localPlayer?.bankrupt
+                    ? (lang === 'en' ? 'Trading disabled while bankrupt' : 'দেউলিয়া হওয়ার পর চুক্তি বন্ধ')
+                    : (lang === 'en' ? 'Trade' : 'চুক্তি')
+                }
                 className={`relative retro-btn font-black px-2 py-1.5 text-xs flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
                   incomingTrade ? 'bg-amber-400 text-slate-950 animate-pulse' : 'bg-sky-700 text-white'
                 }`}
@@ -3736,6 +3822,7 @@ export default function GameClient() {
         localPlayerId={localPlayerId}
         onTradeWithOwner={(ownerId, tid) => openTradeWith(ownerId, tid)}
         onModifyProperty={handleModifyProperty}
+        lang={lang}
       />
 
       {/* Card Modal */}
@@ -3743,6 +3830,7 @@ export default function GameClient() {
         isOpen={activeCard !== null}
         card={activeCard?.card || null}
         deckType={activeCard?.deck || 'CHANCE'}
+        lang={lang}
         onConfirm={() => {
           setActiveCard(null);
           if (pendingCardRef.current) {
@@ -3760,6 +3848,7 @@ export default function GameClient() {
         state={state}
         localPlayerId={localPlayerId}
         onBid={handlePlaceBid}
+        lang={lang}
       />
 
       {/* Properties & Building Modal */}
@@ -3773,6 +3862,7 @@ export default function GameClient() {
           setIsPropsModalOpen(false);
           setInspectedTileId(tid);
         }}
+        lang={lang}
       />
 
       {/* Trade Negotiation Modal */}
@@ -3785,6 +3875,7 @@ export default function GameClient() {
         initialReqTileId={tradeReqTileId}
         onSendOffer={handleSendTradeOffer}
         incomingTrade={incomingTrade}
+        lang={lang}
         onAcceptTrade={(t) => {
           setIncomingTrade(null);
           if (isHost) {
@@ -3795,7 +3886,7 @@ export default function GameClient() {
         }}
         onDeclineTrade={(t) => {
           setIncomingTrade(null);
-          addLog('চুক্তির অফারটি বাতিল করা হলো।');
+          addLog(lang === 'en' ? 'Trade offer was declined.' : 'চুক্তির অফারটি বাতিল করা হলো।');
           const me = state.players.find((p) => p.id === localPlayerId);
           if (t) {
             if (isHost) {
@@ -3804,7 +3895,7 @@ export default function GameClient() {
                   type: 'TRADE_DECLINE',
                   toId: t.fromId,
                   fromId: localPlayerId,
-                  fromName: me?.name || 'খেলোয়াড়',
+                  fromName: me?.name || (lang === 'en' ? 'Player' : 'খেলোয়াড়'),
                 });
               }
             } else {
@@ -3814,7 +3905,7 @@ export default function GameClient() {
                   type: 'TRADE_DECLINE',
                   toId: t.fromId,
                   fromId: localPlayerId,
-                  fromName: me?.name || 'খেলোয়াড়',
+                  fromName: me?.name || (lang === 'en' ? 'Player' : 'খেলোয়াড়'),
                 },
               });
             }
@@ -3827,6 +3918,7 @@ export default function GameClient() {
         isOpen={winnerPlayer !== null}
         winner={winnerPlayer}
         onRestart={handleRestartGame}
+        lang={lang}
       />
     </div>
   );

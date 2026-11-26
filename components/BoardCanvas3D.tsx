@@ -12,6 +12,7 @@ import {
   PlayerTokenType,
 } from '@/lib/boardData';
 import { soundEngine } from '@/lib/soundEngine';
+import { Language } from '@/lib/i18n';
 
 export type CameraPresetType = 'classic' | 'top' | 'follow';
 export type BoardEffectType = 'coins' | 'buy' | 'jail' | 'jackpot' | 'victory';
@@ -32,6 +33,7 @@ interface BoardCanvas3DProps {
   state: GameState;
   onTileClick: (tileId: number) => void;
   cameraPreset: CameraPresetType;
+  lang?: Language;
 }
 
 interface ParticleItem {
@@ -220,7 +222,7 @@ function createMahoganyWoodTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createCardTopTexture(kind: 'CHEST' | 'CHANCE'): THREE.CanvasTexture {
+function createCardTopTexture(kind: 'CHEST' | 'CHANCE', lang: Language = 'bn'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 160;
@@ -246,15 +248,20 @@ function createCardTopTexture(kind: 'CHEST' | 'CHANCE'): THREE.CanvasTexture {
   ctx.font = 'bold 46px serif';
   ctx.fillText(isChance ? '❓' : '🧰', 128, 60);
 
-  ctx.font = '900 26px "Noto Sans Bengali", sans-serif';
-  ctx.fillText(isChance ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা', 128, 114);
+  if (lang === 'en') {
+    ctx.font = '900 22px sans-serif';
+    ctx.fillText(isChance ? 'CHANCE' : 'COMMUNITY CHEST', 128, 114);
+  } else {
+    ctx.font = '900 26px "Noto Sans Bengali", sans-serif';
+    ctx.fillText(isChance ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা', 128, 114);
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = 8;
   return tex;
 }
 
-function createProceduralBoardTexture(): THREE.CanvasTexture {
+function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTexture {
   const size = 2048;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -333,35 +340,67 @@ function createProceduralBoardTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 5;
   ctx.strokeRect(-450, -73, 900, 146);
 
-  ctx.fillStyle = '#fde047';
-  ctx.font = '900 70px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('ধনী হবার মজার খেলা', 0, -14);
+  if (lang === 'en') {
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 62px "Noto Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BANGLA MONOPOLY', 0, -14);
 
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 34px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
-  ctx.fillText('বাংলা মনোপলি • বাংলাদেশ', 0, 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 28px "Noto Sans", sans-serif';
+    ctx.fillText('THE FUN GAME OF GETTING RICH • BANGLADESH', 0, 44);
 
-  // Card box - ভাগ্য পরীক্ষা (Pink)
-  ctx.fillStyle = '#db2777';
-  ctx.fillRect(-430, -445, 340, 200);
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(-420, -435, 320, 180);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 36px "Noto Sans Bengali", sans-serif';
-  ctx.fillText('ভাগ্য পরীক্ষা', -260, -345);
+    // Card box - Community Chest (Pink)
+    ctx.fillStyle = '#db2777';
+    ctx.fillRect(-430, -445, 340, 200);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(-420, -435, 320, 180);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 28px sans-serif';
+    ctx.fillText('COMMUNITY CHEST', -260, -345);
 
-  // Card box - সুযোগ গ্রহণ (Dark Green)
-  ctx.fillStyle = '#14532d';
-  ctx.fillRect(90, 245, 340, 200);
-  ctx.strokeStyle = '#fde047';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(100, 255, 320, 180);
-  ctx.fillStyle = '#fde047';
-  ctx.font = '900 36px "Noto Sans Bengali", sans-serif';
-  ctx.fillText('সুযোগ গ্রহণ', 260, 345);
+    // Card box - Chance (Dark Green)
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(90, 245, 340, 200);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(100, 255, 320, 180);
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 36px sans-serif';
+    ctx.fillText('CHANCE', 260, 345);
+  } else {
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 70px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ধনী হবার মজার খেলা', 0, -14);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 34px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+    ctx.fillText('বাংলা মনোপলি • বাংলাদেশ', 0, 44);
+
+    // Card box - ভাগ্য পরীক্ষা (Pink)
+    ctx.fillStyle = '#db2777';
+    ctx.fillRect(-430, -445, 340, 200);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(-420, -435, 320, 180);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 36px "Noto Sans Bengali", sans-serif';
+    ctx.fillText('ভাগ্য পরীক্ষা', -260, -345);
+
+    // Card box - সুযোগ গ্রহণ (Dark Green)
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(90, 245, 340, 200);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(100, 255, 320, 180);
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 36px "Noto Sans Bengali", sans-serif';
+    ctx.fillText('সুযোগ গ্রহণ', 260, 345);
+  }
   ctx.restore();
 
   // 5. Edge Tiles
@@ -389,6 +428,8 @@ function createProceduralBoardTexture(): THREE.CanvasTexture {
     ctx.lineWidth = 4;
     ctx.strokeRect(-w / 2, -h / 2, w, h);
 
+    const displayName = lang === 'en' && tile.shortEn ? tile.shortEn : tile.short;
+
     if (tile.type === 'PROPERTY') {
       const bandH = h * 0.24;
       ctx.fillStyle = tile.color;
@@ -401,23 +442,29 @@ function createProceduralBoardTexture(): THREE.CanvasTexture {
       ctx.stroke();
 
       ctx.fillStyle = '#052e16';
-      ctx.font = '700 24px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+      ctx.font = lang === 'en' ? '700 21px sans-serif' : '700 24px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
       ctx.textAlign = 'center';
-      const words = tile.short.split(' ');
+      const words = displayName.split(' ');
       if (words.length > 1) {
         ctx.fillText(words[0], 0, -h / 2 + bandH + 38);
         ctx.fillText(words.slice(1).join(' '), 0, -h / 2 + bandH + 68);
       } else {
-        ctx.fillText(tile.short, 0, -h / 2 + bandH + 52);
+        ctx.fillText(displayName, 0, -h / 2 + bandH + 52);
       }
 
       ctx.font = '800 26px "Hind Siliguri", sans-serif';
       ctx.fillText(`৳${tile.price}`, 0, h / 2 - 22);
     } else {
       ctx.fillStyle = '#052e16';
-      ctx.font = '700 23px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
+      ctx.font = lang === 'en' ? '700 20px sans-serif' : '700 23px "Noto Sans Bengali", "Hind Siliguri", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(tile.short, 0, -h / 2 + 36);
+      const nonPropName =
+        tile.type === 'CHANCE'
+          ? (lang === 'en' ? 'Chance' : 'সুযোগ গ্রহণ')
+          : tile.type === 'CHEST'
+          ? (lang === 'en' ? 'Chest' : 'ভাগ্য পরীক্ষা')
+          : displayName;
+      ctx.fillText(nonPropName, 0, -h / 2 + 36);
 
       ctx.font = '700 76px serif';
       if (tile.type === 'CHANCE') {
@@ -485,12 +532,12 @@ function createProceduralBoardTexture(): THREE.CanvasTexture {
   // Tile 0: Bottom-right
   drawCorner(size - outerPad - cornerPx, size - outerPad - cornerPx, () => {
     ctx.fillStyle = '#052e16';
-    ctx.font = '700 22px "Noto Sans Bengali", sans-serif';
+    ctx.font = lang === 'en' ? '700 20px sans-serif' : '700 22px "Noto Sans Bengali", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('পার হলে ৳২০০ পাবেন', 0, -68);
+    ctx.fillText(lang === 'en' ? 'COLLECT ৳200 PASSING' : 'পার হলে ৳২০০ পাবেন', 0, -68);
     ctx.fillStyle = '#b91c1c';
-    ctx.font = '900 44px "Noto Sans Bengali", sans-serif';
-    ctx.fillText('যাত্রা শুরু', 0, -4);
+    ctx.font = lang === 'en' ? '900 52px sans-serif' : '900 44px "Noto Sans Bengali", sans-serif';
+    ctx.fillText(lang === 'en' ? 'GO' : 'যাত্রা শুরু', 0, -4);
     ctx.fillStyle = '#dc2626';
     ctx.fillRect(-65, 58, 125, 18);
     ctx.beginPath();
@@ -514,13 +561,13 @@ function createProceduralBoardTexture(): THREE.CanvasTexture {
       ctx.fillRect(cornerPx / 2 - box + b * (box / 5), -cornerPx / 2 + 12, 6, box - 24);
     }
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 24px "Noto Sans Bengali", sans-serif';
+    ctx.font = lang === 'en' ? '800 22px sans-serif' : '800 24px "Noto Sans Bengali", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('জেলের ভিতরে', cornerPx / 2 - box / 2, -cornerPx / 2 + box / 2 + 10);
+    ctx.fillText(lang === 'en' ? 'IN JAIL' : 'জেলের ভিতরে', cornerPx / 2 - box / 2, -cornerPx / 2 + box / 2 + 10);
 
     ctx.fillStyle = '#052e16';
-    ctx.font = '800 24px "Noto Sans Bengali", sans-serif';
-    ctx.fillText('পরিদর্শন', 0, cornerPx / 2 - 22);
+    ctx.font = lang === 'en' ? '800 22px sans-serif' : '800 24px "Noto Sans Bengali", sans-serif';
+    ctx.fillText(lang === 'en' ? 'JUST VISITING' : 'পরিদর্শন', 0, cornerPx / 2 - 22);
   });
 
   // Tile 20: Top-left
@@ -530,8 +577,8 @@ function createProceduralBoardTexture(): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.fillText('🪑', 0, -10);
     ctx.fillStyle = '#b91c1c';
-    ctx.font = '900 32px "Noto Sans Bengali", sans-serif';
-    ctx.fillText('বিশ্রামাগার', 0, 62);
+    ctx.font = lang === 'en' ? '900 28px sans-serif' : '900 32px "Noto Sans Bengali", sans-serif';
+    ctx.fillText(lang === 'en' ? 'FREE PARKING' : 'বিশ্রামাগার', 0, 62);
   });
 
   // Tile 30: Top-right
@@ -541,8 +588,8 @@ function createProceduralBoardTexture(): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.fillText('👮', 0, -10);
     ctx.fillStyle = '#1e3a8a';
-    ctx.font = '900 34px "Noto Sans Bengali", sans-serif';
-    ctx.fillText('জেলে যাও!', 0, 62);
+    ctx.font = lang === 'en' ? '900 30px sans-serif' : '900 34px "Noto Sans Bengali", sans-serif';
+    ctx.fillText(lang === 'en' ? 'GO TO JAIL!' : 'জেলে যাও!', 0, 62);
   });
 
   ctx.strokeStyle = '#0f2916';
@@ -946,13 +993,14 @@ function buildOwnershipMarkerMesh(ownerColor: string, isMortgaged: boolean): THR
 }
 
 const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
-  ({ state, onTileClick, cameraPreset }, ref) => {
+  ({ state, onTileClick, cameraPreset, lang = 'bn' }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
     const controlsRef = useRef<OrbitControls | null>(null);
     const boardMeshRef = useRef<THREE.Mesh | null>(null);
+    const deckMaterialsRef = useRef<{ chance?: THREE.MeshStandardMaterial; chest?: THREE.MeshStandardMaterial }>({});
     const diceMeshesRef = useRef<THREE.Mesh[]>([]);
     const pawnMeshesRef = useRef<Record<string, THREE.Group>>({});
     const buildingObjsRef = useRef<THREE.Object3D[]>([]);
@@ -1462,7 +1510,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
       });
 
       // 2. Bangla Monopoly Board
-      const boardTex = createProceduralBoardTexture();
+      const boardTex = createProceduralBoardTexture(lang);
       const boardGeo = new THREE.BoxGeometry(BOARD_SIZE, 0.55, BOARD_SIZE);
       const sideMat = new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.5 });
       const topMat = new THREE.MeshStandardMaterial({
@@ -1492,9 +1540,14 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         rotY: number
       ) => {
         const group = new THREE.Group();
-        const topCardTex = createCardTopTexture(kind);
+        const topCardTex = createCardTopTexture(kind, lang);
         const sideCardMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 });
         const topCardMat = new THREE.MeshStandardMaterial({ map: topCardTex, roughness: 0.4 });
+        if (kind === 'CHANCE') {
+          deckMaterialsRef.current.chance = topCardMat;
+        } else {
+          deckMaterialsRef.current.chest = topCardMat;
+        }
         const count = 8;
 
         for (let i = 0; i < count; i++) {
@@ -1863,6 +1916,29 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         renderer.dispose();
       };
     }, []);
+
+    // Dynamically re-render board canvas and card deck textures when language changes
+    useEffect(() => {
+      if (boardMeshRef.current) {
+        const materials = boardMeshRef.current.material as THREE.Material[];
+        const topMat = materials?.[2] as THREE.MeshStandardMaterial | undefined;
+        if (topMat) {
+          topMat.map?.dispose();
+          topMat.map = createProceduralBoardTexture(lang);
+          topMat.needsUpdate = true;
+        }
+      }
+      if (deckMaterialsRef.current.chance) {
+        deckMaterialsRef.current.chance.map?.dispose();
+        deckMaterialsRef.current.chance.map = createCardTopTexture('CHANCE', lang);
+        deckMaterialsRef.current.chance.needsUpdate = true;
+      }
+      if (deckMaterialsRef.current.chest) {
+        deckMaterialsRef.current.chest.map?.dispose();
+        deckMaterialsRef.current.chest.map = createCardTopTexture('CHEST', lang);
+        deckMaterialsRef.current.chest.needsUpdate = true;
+      }
+    }, [lang]);
 
     // Sync Pawns with Player State (skip repositioning during active hop animation)
     useEffect(() => {

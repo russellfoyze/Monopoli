@@ -2,18 +2,23 @@
 
 import React from 'react';
 import { Card } from '@/lib/boardData';
+import { Language, getCardText } from '@/lib/i18n';
 
 interface CardModalProps {
   isOpen: boolean;
   card: Card | null;
   deckType: 'CHANCE' | 'CHEST';
   onConfirm: () => void;
+  lang?: Language;
 }
 
-export default function CardModal({ isOpen, card, deckType, onConfirm }: CardModalProps) {
+export default function CardModal({ isOpen, card, deckType, onConfirm, lang = 'bn' }: CardModalProps) {
   if (!isOpen || !card) return null;
 
   const isChance = deckType === 'CHANCE';
+  const cardTitle = isChance
+    ? lang === 'en' ? 'CHANCE' : 'সুযোগ গ্রহণ'
+    : lang === 'en' ? 'COMMUNITY CHEST' : 'ভাগ্য পরীক্ষা';
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#041007]/80 backdrop-blur-sm p-4">
@@ -30,17 +35,17 @@ export default function CardModal({ isOpen, card, deckType, onConfirm }: CardMod
           }`}
         >
           <div className="inline-block px-2.5 py-0.5 rounded-full bg-black/30 text-[10px] font-black uppercase tracking-widest text-amber-300 mb-3">
-            ★ {isChance ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা'} ★
+            ★ {cardTitle} ★
           </div>
           <div className="text-5xl mb-3 drop-shadow">{isChance ? '❓' : '🧰'}</div>
           <p className="text-base font-bold leading-relaxed mb-6 font-bengali">
-            {card.text}
+            {getCardText(card, lang)}
           </p>
           <button
             onClick={onConfirm}
             className="retro-btn bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black px-6 py-2.5 text-sm rounded-xl"
           >
-            ঠিক আছে ✓
+            {lang === 'en' ? 'OK Continue ✓' : 'ঠিক আছে ✓'}
           </button>
         </div>
       </div>

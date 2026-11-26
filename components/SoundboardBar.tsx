@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { soundEngine } from '@/lib/soundEngine';
+import { Language } from '@/lib/i18n';
 
 interface SoundboardBarProps {
   onTriggerSound: (key: string) => void;
@@ -9,17 +10,18 @@ interface SoundboardBarProps {
   popoverAlign?: 'left' | 'right';
   showToast?: boolean;
   fullWidth?: boolean;
+  lang?: Language;
 }
 
 const SOUND_BUTTONS = [
-  { key: 'garib', label: '🤣 গরিব মেম', cls: 'bg-[#b45309] hover:bg-[#d97706]' },
-  { key: 'alag_level', label: '😎 আলাদা লেভেল', cls: 'bg-[#15803d] hover:bg-[#16a34a]' },
-  { key: 'chin_tapak', label: '😈 চিন তাপাক', cls: 'bg-[#7e22ce] hover:bg-[#9333ea]' },
-  { key: 'kya_ho_gaya', label: '😭 কী হয়ে গেল', cls: 'bg-[#b91c1c] hover:bg-[#dc2626]' },
-  { key: 'sun_raha', label: '🤯 কী শুনলাম!', cls: 'bg-[#be123c] hover:bg-[#e11d48]' },
-  { key: 'faaaah', label: '😱 ফাঁআআআহ!', cls: 'bg-[#9a3412] hover:bg-[#c2410c]' },
-  { key: 'depression', label: '💀 ডিপ্রেশন', cls: 'bg-[#334155] hover:bg-[#475569]' },
-  { key: 'tuturu', label: '💃 জমে ক্ষীর!', cls: 'bg-[#0369a1] hover:bg-[#0284c7]' },
+  { key: 'garib', labelBn: '🤣 গরিব মেম', labelEn: '🤣 Garib Meme', cls: 'bg-[#b45309] hover:bg-[#d97706]' },
+  { key: 'alag_level', labelBn: '😎 আলাদা লেভেল', labelEn: '😎 Next Level', cls: 'bg-[#15803d] hover:bg-[#16a34a]' },
+  { key: 'chin_tapak', labelBn: '😈 চিন তাপাক', labelEn: '😈 Chin Tapak', cls: 'bg-[#7e22ce] hover:bg-[#9333ea]' },
+  { key: 'kya_ho_gaya', labelBn: '😭 কী হয়ে গেল', labelEn: '😭 Kya Ho Gaya', cls: 'bg-[#b91c1c] hover:bg-[#dc2626]' },
+  { key: 'sun_raha', labelBn: '🤯 কী শুনলাম!', labelEn: '🤯 Sun Raha Hai', cls: 'bg-[#be123c] hover:bg-[#e11d48]' },
+  { key: 'faaaah', labelBn: '😱 ফাঁআআআহ!', labelEn: '😱 Faaaah!', cls: 'bg-[#9a3412] hover:bg-[#c2410c]' },
+  { key: 'depression', labelBn: '💀 ডিপ্রেশন', labelEn: '💀 Depression', cls: 'bg-[#334155] hover:bg-[#475569]' },
+  { key: 'tuturu', labelBn: '💃 জমে ক্ষীর!', labelEn: '💃 Super Fun!', cls: 'bg-[#0369a1] hover:bg-[#0284c7]' },
 ];
 
 export default function SoundboardBar({
@@ -28,6 +30,7 @@ export default function SoundboardBar({
   popoverAlign = 'left',
   showToast = true,
   fullWidth = false,
+  lang = 'bn',
 }: SoundboardBarProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -77,7 +80,7 @@ export default function SoundboardBar({
             }`}
           >
             <div className="col-span-2 flex items-center justify-between px-1 pb-1 border-b border-emerald-400/15 text-[10px] font-black text-amber-300">
-              <span>🎙️ মজার ডায়লগ ও সাউন্ড</span>
+              <span>{lang === 'en' ? '🎙️ Fun Dialogues & Sounds' : '🎙️ মজার ডায়লগ ও সাউন্ড'}</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -93,7 +96,7 @@ export default function SoundboardBar({
                 onClick={() => trigger(b.key)}
                 className={`retro-btn ${b.cls} text-white px-2 py-1.5 text-[11px] font-bold whitespace-nowrap truncate`}
               >
-                {b.label}
+                {lang === 'en' ? b.labelEn : b.labelBn}
               </button>
             ))}
           </div>
@@ -102,7 +105,7 @@ export default function SoundboardBar({
         <button
           type="button"
           onClick={() => setOpen((prev) => !prev)}
-          title="মজার সাউন্ড ও ডায়লগ"
+          title={lang === 'en' ? 'Fun Sounds & Dialogues' : 'মজার সাউন্ড ও ডায়লগ'}
           className={`retro-btn px-2 sm:px-2.5 py-1.5 text-xs font-black flex items-center justify-center gap-1 whitespace-nowrap ${
             fullWidth ? 'w-full' : ''
           } ${
@@ -112,7 +115,9 @@ export default function SoundboardBar({
           }`}
         >
           <span>😂</span>
-          <span className={fullWidth ? 'inline' : 'hidden sm:inline'}>সাউন্ড</span>
+          <span className={fullWidth ? 'inline' : 'hidden sm:inline'}>
+            {lang === 'en' ? 'Sounds' : 'সাউন্ড'}
+          </span>
         </button>
       </div>
     </>

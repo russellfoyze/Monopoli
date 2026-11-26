@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { BOARD_TILES, GameState, TOKEN_LIST, TradeOffer } from '@/lib/boardData';
+import { Language, getTileShort } from '@/lib/i18n';
 
 interface TradeModalProps {
   isOpen: boolean;
@@ -14,6 +15,7 @@ interface TradeModalProps {
   incomingTrade: TradeOffer | null;
   onAcceptTrade: (trade: TradeOffer) => void;
   onDeclineTrade: (trade: TradeOffer) => void;
+  lang?: Language;
 }
 
 export default function TradeModal({
@@ -27,6 +29,7 @@ export default function TradeModal({
   incomingTrade,
   onAcceptTrade,
   onDeclineTrade,
+  lang = 'bn',
 }: TradeModalProps) {
   const me = state.players.find((p) => p.id === localPlayerId);
   const otherPlayers = state.players.filter((p) => p.id !== localPlayerId && !p.bankrupt);
@@ -109,7 +112,7 @@ export default function TradeModal({
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-base">🤝</span>
               <h3 className="text-sm sm:text-base font-black text-[#fde047] font-vintage truncate">
-                নতুন চুক্তির প্রস্তাব!
+                {lang === 'en' ? 'New Trade Proposal!' : 'নতুন চুক্তির প্রস্তাব!'}
               </h3>
             </div>
             {fromPlayer && (
@@ -127,14 +130,18 @@ export default function TradeModal({
             <div className="retro-panel-card p-3 sm:p-3.5 mb-4 space-y-2.5 text-xs sm:text-sm rounded-xl">
               <div>
                 <div className="font-black text-[#14532d] mb-1">
-                  {fromPlayer?.name || 'খেলোয়াড়'} আপনাকে দিচ্ছেন:
+                  {lang === 'en'
+                    ? `${fromPlayer?.name || 'Player'} is offering you:`
+                    : `${fromPlayer?.name || 'খেলোয়াড়'} আপনাকে দিচ্ছেন:`}
                 </div>
                 <div className="retro-lcd inline-block px-2.5 py-0.5 font-mono text-xs font-black rounded-lg mb-1">
-                  নগদ: ৳{incomingTrade.offerCash}
+                  {lang === 'en' ? `Cash: ৳${incomingTrade.offerCash}` : `নগদ: ৳${incomingTrade.offerCash}`}
                 </div>
                 <div className="flex flex-wrap gap-1.5 mt-1">
                   {incomingTrade.offerProps.length === 0 ? (
-                    <span className="text-xs text-[#14532d]/70 italic">কোনো জমি নয়</span>
+                    <span className="text-xs text-[#14532d]/70 italic">
+                      {lang === 'en' ? 'No property' : 'কোনো জমি নয়'}
+                    </span>
                   ) : (
                     incomingTrade.offerProps.map((id) => {
                       const t = BOARD_TILES[id];
@@ -147,9 +154,11 @@ export default function TradeModal({
                             className="w-2.5 h-2.5 rounded-sm border border-black/30"
                             style={{ backgroundColor: t?.color }}
                           />
-                          <span>{t?.short}</span>
+                          <span>{t ? getTileShort(t, lang) : ''}</span>
                           {state.mortgaged[id] && (
-                            <span className="text-[10px] text-[#991b1b] font-black">(বন্ধক)</span>
+                            <span className="text-[10px] text-[#991b1b] font-black">
+                              {lang === 'en' ? '(Mortgaged)' : '(বন্ধক)'}
+                            </span>
                           )}
                         </span>
                       );
@@ -160,14 +169,16 @@ export default function TradeModal({
 
               <div className="border-t border-[#0b2413]/15 pt-2.5">
                 <div className="font-black text-[#991b1b] mb-1">
-                  বিনিময়ে আপনার কাছে চাইছেন:
+                  {lang === 'en' ? 'In exchange requests from you:' : 'বিনিময়ে আপনার কাছে চাইছেন:'}
                 </div>
                 <div className="retro-lcd inline-block px-2.5 py-0.5 font-mono text-xs font-black text-[#fde047] rounded-lg mb-1">
-                  নগদ: ৳{incomingTrade.reqCash}
+                  {lang === 'en' ? `Cash: ৳${incomingTrade.reqCash}` : `নগদ: ৳${incomingTrade.reqCash}`}
                 </div>
                 <div className="flex flex-wrap gap-1.5 mt-1">
                   {incomingTrade.reqProps.length === 0 ? (
-                    <span className="text-xs text-[#991b1b]/70 italic">কোনো জমি নয়</span>
+                    <span className="text-xs text-[#991b1b]/70 italic">
+                      {lang === 'en' ? 'No property' : 'কোনো জমি নয়'}
+                    </span>
                   ) : (
                     incomingTrade.reqProps.map((id) => {
                       const t = BOARD_TILES[id];
@@ -180,9 +191,11 @@ export default function TradeModal({
                             className="w-2.5 h-2.5 rounded-sm border border-black/30"
                             style={{ backgroundColor: t?.color }}
                           />
-                          <span>{t?.short}</span>
+                          <span>{t ? getTileShort(t, lang) : ''}</span>
                           {state.mortgaged[id] && (
-                            <span className="text-[10px] text-[#991b1b] font-black">(বন্ধক)</span>
+                            <span className="text-[10px] text-[#991b1b] font-black">
+                              {lang === 'en' ? '(Mortgaged)' : '(বন্ধক)'}
+                            </span>
                           )}
                         </span>
                       );
@@ -194,7 +207,9 @@ export default function TradeModal({
 
             {!canAccept && (
               <div className="bg-rose-950/90 border border-rose-400/50 rounded-xl text-[#fecaca] text-xs font-bold px-3 py-2 mb-3">
-                ⚠️ পর্যাপ্ত টাকা বা জমি না থাকায় এই প্রস্তাবটি এখন গ্রহণ করা যাবে না।
+                {lang === 'en'
+                  ? '⚠️ Insufficient funds or unavailable properties to accept this trade.'
+                  : '⚠️ পর্যাপ্ত টাকা বা জমি না থাকায় এই প্রস্তাবটি এখন গ্রহণ করা যাবে না।'}
               </div>
             )}
 
@@ -203,14 +218,14 @@ export default function TradeModal({
                 onClick={() => onDeclineTrade(incomingTrade)}
                 className="retro-btn bg-[#b91c1c] hover:bg-[#dc2626] text-white font-black px-4 py-2 text-xs"
               >
-                না, দরকার নেই ✕
+                {lang === 'en' ? 'Decline ✕' : 'না, দরকার নেই ✕'}
               </button>
               <button
                 disabled={!canAccept}
                 onClick={() => onAcceptTrade(incomingTrade)}
                 className="retro-btn bg-[#16a34a] hover:bg-[#22c55e] disabled:opacity-40 disabled:cursor-not-allowed text-white font-black px-5 py-2 text-xs"
               >
-                চুক্তি পাকা! ✅
+                {lang === 'en' ? 'Accept Trade! ✅' : 'চুক্তি পাকা! ✅'}
               </button>
             </div>
           </div>
@@ -273,11 +288,11 @@ export default function TradeModal({
       <div className="w-full max-w-2xl retro-panel-dark animate-pop max-h-[92dvh] flex flex-col overflow-hidden">
         <div className="retro-titlebar px-3 sm:px-4 py-2.5 flex items-center justify-between flex-shrink-0">
           <h3 className="text-sm sm:text-lg font-black text-[#fde047] font-vintage">
-            🤝 জমি বেচাকেনা ও চুক্তি (Trade)
+            {lang === 'en' ? '🤝 Trade & Property Deals' : '🤝 জমি বেচাকেনা ও চুক্তি (Trade)'}
           </h3>
           <button
             onClick={onClose}
-            aria-label="বন্ধ করুন"
+            aria-label="Close"
             className="retro-btn bg-[#b91c1c] hover:bg-[#dc2626] text-white w-8 h-8 flex items-center justify-center text-xs font-black rounded-xl"
           >
             ✕
@@ -287,18 +302,24 @@ export default function TradeModal({
         <div className="p-3 sm:p-4 bg-[#0b2517]/60 flex flex-col flex-1 overflow-y-auto gap-3">
           {me?.bankrupt ? (
             <div className="retro-panel-card text-center py-8 px-4 text-sm font-bold text-[#991b1b] rounded-xl">
-              💀 দেউলিয়া হওয়ার পর নতুন চুক্তি করা যায় না!
+              {lang === 'en'
+                ? '💀 Cannot propose trades while bankrupt!'
+                : '💀 দেউলিয়া হওয়ার পর নতুন চুক্তি করা যায় না!'}
             </div>
           ) : otherPlayers.length === 0 ? (
             <div className="retro-panel-card text-center py-8 px-4 text-sm font-bold rounded-xl">
-              চুক্তি করার মতো কোনো সক্রিয় প্রতিপক্ষ নেই!
+              {lang === 'en'
+                ? 'No active opponents to trade with!'
+                : 'চুক্তি করার মতো কোনো সক্রিয় প্রতিপক্ষ নেই!'}
             </div>
           ) : (
             <>
               {/* User Icon Partner Switcher */}
               <div>
                 <div className="text-[11px] font-bold text-[#fde047] mb-1.5">
-                  পার্টনার নির্বাচন করুন (খেলোয়াড়ের আইকনে ক্লিক করুন):
+                  {lang === 'en'
+                    ? 'Select Partner (Click player icon):'
+                    : 'পার্টনার নির্বাচন করুন (খেলোয়াড়ের আইকনে ক্লিক করুন):'}
                 </div>
                 <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto pb-1">
                   {otherPlayers.map((p) => {
@@ -347,16 +368,18 @@ export default function TradeModal({
                 <div className="retro-panel-card p-2.5 sm:p-3 flex flex-col rounded-xl">
                   <div className="flex items-center justify-between border-b border-[#0b2413]/25 pb-1 mb-2">
                     <span className="text-xs font-black text-[#14532d]">
-                      আপনি দেবেন ({me?.name})
+                      {lang === 'en' ? `You Offer (${me?.name})` : `আপনি দেবেন (${me?.name})`}
                     </span>
                     <span className="text-[10px] font-mono font-bold text-[#14532d]">
-                      ব্যালেন্স: ৳{maxOfferCash}
+                      {lang === 'en' ? `Balance: ৳${maxOfferCash}` : `ব্যালেন্স: ৳${maxOfferCash}`}
                     </span>
                   </div>
 
                   <div className="mb-2.5">
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[11px] font-bold text-[#0b2413]">নগদ (৳):</span>
+                      <span className="text-[11px] font-bold text-[#0b2413]">
+                        {lang === 'en' ? 'Cash (৳):' : 'নগদ (৳):'}
+                      </span>
                       <input
                         type="number"
                         min={0}
@@ -398,19 +421,21 @@ export default function TradeModal({
                           onClick={() => setOfferCash(0)}
                           className="retro-btn bg-[#475569] text-white text-[10px] font-black px-2 py-0.5"
                         >
-                          রিসেট
+                          {lang === 'en' ? 'Reset' : 'রিসেট'}
                         </button>
                       )}
                     </div>
                   </div>
 
                   <div className="text-[11px] font-bold text-[#14532d] mb-1">
-                    আপনার জমি ({myTradableTiles.length}):
+                    {lang === 'en'
+                      ? `Your Properties (${myTradableTiles.length}):`
+                      : `আপনার জমি (${myTradableTiles.length}):`}
                   </div>
                   <div className="space-y-1 max-h-32 sm:max-h-40 overflow-y-auto text-xs pr-1 flex-1">
                     {myTradableTiles.length === 0 ? (
                       <div className="text-[#14532d]/70 italic text-center py-3 font-semibold">
-                        বাড়ি ছাড়া কোনো জমি নেই
+                        {lang === 'en' ? 'No unbuilt properties' : 'বাড়ি ছাড়া কোনো জমি নেই'}
                       </div>
                     ) : (
                       myTradableTiles.map((tid) => {
@@ -437,11 +462,11 @@ export default function TradeModal({
                               style={{ background: t.color }}
                             />
                             <span className="truncate text-[#06180c] flex-1">
-                              {t.short} (৳{t.price})
+                              {getTileShort(t, lang)} (৳{t.price})
                             </span>
                             {isMort && (
                               <span className="text-[10px] bg-[#991b1b] text-white px-1.5 py-0.5 rounded font-bold">
-                                বন্ধক
+                                {lang === 'en' ? 'Mortgaged' : 'বন্ধক'}
                               </span>
                             )}
                           </label>
@@ -455,16 +480,20 @@ export default function TradeModal({
                 <div className="retro-panel-card p-2.5 sm:p-3 flex flex-col rounded-xl">
                   <div className="flex items-center justify-between border-b border-[#0b2413]/25 pb-1 mb-2">
                     <span className="text-xs font-black text-[#991b1b] truncate max-w-[160px]">
-                      আপনি চাইছেন ({targetPlayer?.name || '...'})
+                      {lang === 'en'
+                        ? `You Request (${targetPlayer?.name || '...'})`
+                        : `আপনি চাইছেন (${targetPlayer?.name || '...'})`}
                     </span>
                     <span className="text-[10px] font-mono font-bold text-[#991b1b]">
-                      ব্যালেন্স: ৳{maxReqCash}
+                      {lang === 'en' ? `Balance: ৳${maxReqCash}` : `ব্যালেন্স: ৳${maxReqCash}`}
                     </span>
                   </div>
 
                   <div className="mb-2.5">
                     <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[11px] font-bold text-[#0b2413]">নগদ (৳):</span>
+                      <span className="text-[11px] font-bold text-[#0b2413]">
+                        {lang === 'en' ? 'Cash (৳):' : 'নগদ (৳):'}
+                      </span>
                       <input
                         type="number"
                         min={0}
@@ -506,19 +535,21 @@ export default function TradeModal({
                           onClick={() => setReqCash(0)}
                           className="retro-btn bg-[#475569] text-white text-[10px] font-black px-2 py-0.5"
                         >
-                          রিসেট
+                          {lang === 'en' ? 'Reset' : 'রিসেট'}
                         </button>
                       )}
                     </div>
                   </div>
 
                   <div className="text-[11px] font-bold text-[#991b1b] mb-1">
-                    তার জমি ({targetTradableTiles.length}):
+                    {lang === 'en'
+                      ? `Their Properties (${targetTradableTiles.length}):`
+                      : `তার জমি (${targetTradableTiles.length}):`}
                   </div>
                   <div className="space-y-1 max-h-32 sm:max-h-40 overflow-y-auto text-xs pr-1 flex-1">
                     {targetTradableTiles.length === 0 ? (
                       <div className="text-[#14532d]/70 italic text-center py-3 font-semibold">
-                        বাড়ি ছাড়া কোনো জমি নেই
+                        {lang === 'en' ? 'No unbuilt properties' : 'বাড়ি ছাড়া কোনো জমি নেই'}
                       </div>
                     ) : (
                       targetTradableTiles.map((tid) => {
@@ -545,11 +576,11 @@ export default function TradeModal({
                               style={{ background: t.color }}
                             />
                             <span className="truncate text-[#06180c] flex-1">
-                              {t.short} (৳{t.price})
+                              {getTileShort(t, lang)} (৳{t.price})
                             </span>
                             {isMort && (
                               <span className="text-[10px] bg-[#991b1b] text-white px-1.5 py-0.5 rounded font-bold">
-                                বন্ধক
+                                {lang === 'en' ? 'Mortgaged' : 'বন্ধক'}
                               </span>
                             )}
                           </label>
@@ -563,15 +594,19 @@ export default function TradeModal({
               {/* Live Summary Strip */}
               <div className="retro-inset px-3 py-2 text-[11px] sm:text-xs flex flex-wrap items-center justify-between gap-2 text-emerald-100">
                 <div>
-                  <span className="text-[#4ade80] font-black">দিচ্ছেন:</span>{' '}
+                  <span className="text-[#4ade80] font-black">{lang === 'en' ? 'Giving:' : 'দিচ্ছেন:'}</span>{' '}
                   <span className="font-mono">৳{offerCash}</span> +{' '}
-                  <span>{offerProps.length}টি জমি</span>
+                  <span>
+                    {lang === 'en' ? `${offerProps.length} properties` : `${offerProps.length}টি জমি`}
+                  </span>
                 </div>
                 <span className="text-[#fde047] font-black">⇄</span>
                 <div>
-                  <span className="text-[#fca5a5] font-black">পাচ্ছেন:</span>{' '}
+                  <span className="text-[#fca5a5] font-black">{lang === 'en' ? 'Receiving:' : 'পাচ্ছেন:'}</span>{' '}
                   <span className="font-mono">৳{reqCash}</span> +{' '}
-                  <span>{reqProps.length}টি জমি</span>
+                  <span>
+                    {lang === 'en' ? `${reqProps.length} properties` : `${reqProps.length}টি জমি`}
+                  </span>
                 </div>
               </div>
             </>
@@ -583,7 +618,7 @@ export default function TradeModal({
               onClick={onClose}
               className="retro-btn bg-[#475569] hover:bg-[#64748b] text-white font-black px-4 py-2 text-xs rounded-xl"
             >
-              বাতিল
+              {lang === 'en' ? 'Cancel' : 'বাতিল'}
             </button>
             {!me?.bankrupt && otherPlayers.length > 0 && (
               <button
@@ -592,7 +627,7 @@ export default function TradeModal({
                 disabled={!hasValidExchange}
                 className="retro-btn bg-[#0369a1] hover:bg-[#0284c7] disabled:opacity-40 disabled:cursor-not-allowed text-white font-black px-5 py-2 text-xs rounded-xl"
               >
-                প্রস্তাব পাঠান 🤝
+                {lang === 'en' ? 'Send Proposal 🤝' : 'প্রস্তাব পাঠান 🤝'}
               </button>
             )}
           </div>
