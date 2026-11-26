@@ -328,24 +328,54 @@ export function buildBotHouses(
 
 export function applyBankruptcyToState(
   state: GameState,
-  playerId: string
+  playerId: string,
+  creditorId?: string | null
 ): GameState {
+  const bankruptPlayer = state.players.find((p) => p.id === playerId);
+  const validCreditor =
+    creditorId && creditorId !== playerId
+      ? state.players.find((p) => p.id === creditorId && !p.bankrupt) || null
+      : null;
+
   const newOwners = { ...state.propertyOwners };
   const newHouses = { ...state.houses };
   const newMortgaged = { ...state.mortgaged };
+  let creditorHouseRefund = 0;
 
   Object.keys(newOwners).forEach((tidStr) => {
     const tid = Number(tidStr);
     if (newOwners[tid] === playerId) {
-      delete newOwners[tid];
-      delete newHouses[tid];
-      delete newMortgaged[tid];
+      const housesCount = newHouses[tid] || 0;
+      if (validCreditor) {
+        if (housesCount > 0) {
+          const tile = BOARD_TILES[tid];
+          creditorHouseRefund += housesCount * Math.floor((tile?.houseCost || 100) / 2);
+        }
+        newOwners[tid] = validCreditor.id;
+        delete newHouses[tid];
+      } else {
+        delete newOwners[tid];
+        delete newHouses[tid];
+        delete newMortgaged[tid];
+      }
     }
   });
 
-  const updatedPlayers = state.players.map((p) =>
-    p.id === playerId ? { ...p, bankrupt: true, money: 0 } : p
-  );
+  const transferredJailCards = validCreditor ? bankruptPlayer?.jailCards || 0 : 0;
+
+  const updatedPlayers = state.players.map((p) => {
+    if (p.id === playerId) {
+      return { ...p, bankrupt: true, money: 0, jailCards: 0, inJail: false, jailTurns: 0 };
+    }
+    if (validCreditor && p.id === validCreditor.id) {
+      return {
+        ...p,
+        money: p.money + creditorHouseRefund,
+        jailCards: p.jailCards + transferredJailCards,
+      };
+    }
+    return p;
+  });
 
   return {
     ...state,
@@ -405,6 +435,7 @@ export function applyCardActionToState(
   if (!player) return { nextState: state };
 
   if (card.action === 'CASH' && card.amount !== undefined) {
+    const nextMoney = player.money + (card.amount || 0);
     return {
       nextState: {
         ...state,
@@ -413,9 +444,9 @@ export function applyCardActionToState(
             ? state.freeParkingPot + Math.abs(card.amount)
             : state.freeParkingPot,
         players: state.players.map((p) =>
-          p.id === playerId ? { ...p, money: p.money + (card.amount || 0) } : p
+          p.id === playerId ? { ...p, money: nextMoney } : p
         ),
-        turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+        turnPhase: nextMoney < 0 ? 'ACTION_DONE' : rolledDouble ? 'ROLL' : 'ACTION_DONE',
       },
     };
   }
@@ -474,6 +505,7 @@ export function applyCardActionToState(
         cost += h === 5 ? (card.hotel || 100) : h * (card.house || 25);
       }
     });
+    const nextMoney = player.money - cost;
     return {
       nextState: {
         ...state,
@@ -481,9 +513,9 @@ export function applyCardActionToState(
           ? state.freeParkingPot + cost
           : state.freeParkingPot,
         players: state.players.map((p) =>
-          p.id === playerId ? { ...p, money: p.money - cost } : p
+          p.id === playerId ? { ...p, money: nextMoney } : p
         ),
-        turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+        turnPhase: nextMoney < 0 ? 'ACTION_DONE' : rolledDouble ? 'ROLL' : 'ACTION_DONE',
       },
       logMessage: `🔧 ${player.name} মেরামত বাবদ ৳${cost} পরিশোধ করলেন।`,
     };
@@ -492,15 +524,16 @@ export function applyCardActionToState(
   if (card.action === 'PAY_ALL' && card.amount) {
     const amt = card.amount;
     const otherCount = state.players.filter((p) => p.id !== playerId && !p.bankrupt).length;
+    const nextMoney = player.money - amt * otherCount;
     return {
       nextState: {
         ...state,
         players: state.players.map((p) => {
-          if (p.id === playerId) return { ...p, money: p.money - amt * otherCount };
+          if (p.id === playerId) return { ...p, money: nextMoney };
           if (!p.bankrupt) return { ...p, money: p.money + amt };
           return p;
         }),
-        turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+        turnPhase: nextMoney < 0 ? 'ACTION_DONE' : rolledDouble ? 'ROLL' : 'ACTION_DONE',
       },
     };
   }
@@ -508,15 +541,16 @@ export function applyCardActionToState(
   if (card.action === 'COLLECT_ALL' && card.amount) {
     const amt = card.amount;
     const otherCount = state.players.filter((p) => p.id !== playerId && !p.bankrupt).length;
+    const nextMoney = player.money + amt * otherCount;
     return {
       nextState: {
         ...state,
         players: state.players.map((p) => {
-          if (p.id === playerId) return { ...p, money: p.money + amt * otherCount };
+          if (p.id === playerId) return { ...p, money: nextMoney };
           if (!p.bankrupt) return { ...p, money: p.money - amt };
           return p;
         }),
-        turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+        turnPhase: nextMoney < 0 ? 'ACTION_DONE' : rolledDouble ? 'ROLL' : 'ACTION_DONE',
       },
     };
   }

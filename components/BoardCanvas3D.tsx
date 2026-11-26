@@ -126,12 +126,12 @@ function getResponsiveCameraPose(
 
   if (safeW >= 768) {
     // Desktop/Tablet uses Left & Right Sidebars in empty side margins; frame the board inside the open center space
-    const sidebarReserved = safeW >= 1024 ? 492 : 420;
+    const sidebarReserved = safeW >= 1024 ? 536 : 464;
     const centerW = Math.max(320, safeW - sidebarReserved);
     const centerAspect = centerW / safeH;
     // tan(22deg) ~ 0.404 -> 2 * tan(22deg) ~ 0.808
-    const distH = 26.2 / (0.808 * centerAspect);
-    const distV = 27.0 / 0.808;
+    const distH = 26.8 / (0.808 * centerAspect);
+    const distV = 27.6 / 0.808;
     const dist = Math.min(72, Math.max(34.5, distH, distV));
 
     if (preset === 'top') {
@@ -148,14 +148,14 @@ function getResponsiveCameraPose(
 
   // Mobile Portrait (< 768px): HUD occupies top & bottom strips, leaving tall center viewport
   if (preset === 'top') {
-    const y = safeAspect < 1.05 ? Math.min(78, Math.max(34, 32.5 / safeAspect)) : 34;
+    const y = safeAspect < 1.05 ? Math.min(78, Math.max(35, 33.5 / safeAspect)) : 35;
     return {
       pos: new THREE.Vector3(0, y, 0.1),
       target: new THREE.Vector3(0, 0, 0.2),
     };
   }
   if (safeAspect < 1.05) {
-    const dist = Math.min(78, Math.max(36, 32.5 / safeAspect));
+    const dist = Math.min(78, Math.max(37, 33.8 / safeAspect));
     return {
       pos: new THREE.Vector3(0, dist * 0.80, dist * 0.60),
       target: new THREE.Vector3(0, 0, 0.4),
@@ -1085,7 +1085,34 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         const scatterX = [(Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.45];
         const scatterZ = [(Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.45];
 
+        let finished = false;
+        let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const finishRoll = () => {
+          if (finished) return;
+          finished = true;
+          if (safetyTimer) clearTimeout(safetyTimer);
+          diceMeshesRef.current.forEach((die, idx) => {
+            die.position.set(baseX[idx] + scatterX[idx], 0.8, baseZ[idx] + scatterZ[idx]);
+            die.rotation.copy(targets[idx]);
+          });
+          isRollingAnimRef.current = false;
+          if (onComplete) onComplete();
+        };
+
+        if (typeof document !== 'undefined' && document.hidden) {
+          safetyTimer = setTimeout(finishRoll, 60);
+          return;
+        }
+
+        safetyTimer = setTimeout(finishRoll, duration + 280);
+
         const step = (now: number) => {
+          if (finished) return;
+          if (typeof document !== 'undefined' && document.hidden) {
+            finishRoll();
+            return;
+          }
           const t = Math.min(1, (now - startTime) / duration);
           const ease = 1 - Math.pow(1 - t, 3);
 
@@ -1119,12 +1146,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           if (t < 1) {
             requestAnimationFrame(step);
           } else {
-            diceMeshesRef.current.forEach((die, idx) => {
-              die.position.set(baseX[idx] + scatterX[idx], 0.8, baseZ[idx] + scatterZ[idx]);
-              die.rotation.copy(targets[idx]);
-            });
-            isRollingAnimRef.current = false;
-            if (onComplete) onComplete();
+            finishRoll();
           }
         };
         requestAnimationFrame(step);
@@ -1154,9 +1176,52 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           return;
         }
 
-        let currentPos = player.position;
+        const startPos = player.position;
+        let currentPos = startPos;
+        let finished = false;
+        let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const finishMove = () => {
+          if (finished) return;
+          finished = true;
+          if (safetyTimer) clearTimeout(safetyTimer);
+          for (let s = done + 1; s < absSteps; s++) {
+            const interPos = (startPos + s * dir + 400) % 40;
+            if (dir > 0 && interPos === 0) {
+              spawnTileBurst(0, 'coins');
+              if (onStepPassedGo) onStepPassedGo();
+            }
+          }
+          const finalTilePos = (startPos + totalSteps + 400) % 40;
+          const finalTarget = getTileWorldPosition(finalTilePos);
+          const angle = (playerIdx / Math.max(1, latestPlayers.length)) * Math.PI * 2;
+          const radius = getTokenOffsetRadius(finalTilePos);
+          const mesh = pawnMeshesRef.current[playerId];
+          if (mesh) {
+            mesh.position.set(
+              finalTarget.x + Math.cos(angle) * radius,
+              0.28,
+              finalTarget.z + Math.sin(angle) * radius
+            );
+            mesh.scale.set(1, 1, 1);
+          }
+          isMovingAnimRef.current = false;
+          if (onComplete) onComplete();
+        };
+
+        if (typeof document !== 'undefined' && document.hidden) {
+          safetyTimer = setTimeout(finishMove, 60);
+          return;
+        }
+
+        safetyTimer = setTimeout(finishMove, absSteps * 280 + 600);
 
         const hopOnce = () => {
+          if (finished) return;
+          if (typeof document !== 'undefined' && document.hidden) {
+            finishMove();
+            return;
+          }
           currentPos = (currentPos + dir + 40) % 40;
           done++;
           soundEngine.playHop();
@@ -1177,8 +1242,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
             if (done < absSteps) {
               setTimeout(hopOnce, 120);
             } else {
-              isMovingAnimRef.current = false;
-              if (onComplete) onComplete();
+              finishMove();
             }
             return;
           }
@@ -1189,6 +1253,11 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           const hopDur = 140;
 
           const stepAnim = (now: number) => {
+            if (finished) return;
+            if (typeof document !== 'undefined' && document.hidden) {
+              finishMove();
+              return;
+            }
             const t = Math.min(1, (now - hopStart) / hopDur);
             mesh.position.x = THREE.MathUtils.lerp(startX, destX, t);
             mesh.position.z = THREE.MathUtils.lerp(startZ, destZ, t);
@@ -1205,8 +1274,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
               if (done < absSteps) {
                 hopOnce();
               } else {
-                isMovingAnimRef.current = false;
-                if (onComplete) onComplete();
+                finishMove();
               }
             }
           };
@@ -1447,24 +1515,24 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         group.rotation.y = rotY;
         scene.add(group);
       };
-      createCardDeck3D(new THREE.Vector3(4.2, 0.27, 4.2), 0x14532d, 'CHANCE', -Math.PI / 4);
-      createCardDeck3D(new THREE.Vector3(-4.2, 0.27, -4.2), 0xbe185d, 'CHEST', -Math.PI / 4);
+      createCardDeck3D(new THREE.Vector3(4.22, 0.27, 0.59), 0x14532d, 'CHANCE', Math.PI / 4);
+      createCardDeck3D(new THREE.Vector3(-4.22, 0.27, -0.59), 0xbe185d, 'CHEST', Math.PI / 4);
 
-      // 4. Detailed 3D Banknote Bundles in a Walnut & Brass Display Tray
+      // 4. Detailed 3D Banknote Bundles in a Walnut & Brass Display Tray (centered strictly inside board width)
       const trayBase = new THREE.Mesh(
-        new THREE.BoxGeometry(25.2, 0.14, 2.25),
+        new THREE.BoxGeometry(19.6, 0.14, 1.85),
         new THREE.MeshStandardMaterial({ color: '#1f0d06', roughness: 0.48, metalness: 0.15 })
       );
-      trayBase.position.set(0, -0.27, 14.35);
+      trayBase.position.set(0, -0.27, 13.75);
       trayBase.receiveShadow = true;
       trayBase.castShadow = true;
       scene.add(trayBase);
 
       const trayTrim = new THREE.Mesh(
-        new THREE.BoxGeometry(25.35, 0.06, 2.35),
+        new THREE.BoxGeometry(19.75, 0.06, 1.95),
         brassFrameMat
       );
-      trayTrim.position.set(0, -0.31, 14.35);
+      trayTrim.position.set(0, -0.31, 13.75);
       scene.add(trayTrim);
 
       const bills = [
@@ -1488,18 +1556,18 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         ctx.strokeStyle = b.accent;
         ctx.lineWidth = 8;
         ctx.strokeRect(8, 8, 240, 112);
-        // Inner decorative circle seal
+        // Inner decorative circle seal on left
         ctx.beginPath();
-        ctx.arc(64, 64, 30, 0, Math.PI * 2);
+        ctx.arc(42, 64, 22, 0, Math.PI * 2);
         ctx.strokeStyle = b.accent;
         ctx.lineWidth = 3;
         ctx.stroke();
 
         ctx.fillStyle = b.accent;
-        ctx.font = 'bold 42px "Hind Siliguri", sans-serif';
+        ctx.font = 'bold 34px "Hind Siliguri", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(b.denom, 152, 64);
+        ctx.fillText(b.denom, 174, 64);
 
         const tex = new THREE.CanvasTexture(c);
         const tMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 });
@@ -1508,12 +1576,13 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
 
         const bundle = new THREE.Group();
         const stack = new THREE.Mesh(
-          new THREE.BoxGeometry(3.2, 0.30, 1.6),
+          new THREE.BoxGeometry(2.35, 0.28, 1.25),
           [eMat, eMat, tMat, eMat, eMat, eMat]
         );
-        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.315, 1.63), strapMat);
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.295, 1.28), strapMat);
+        strap.position.x = -0.26;
         bundle.add(stack, strap);
-        bundle.position.set(-10.5 + idx * 3.5, -0.14, 14.35);
+        bundle.position.set((-3 + idx) * 2.62, -0.14, 13.75);
         bundle.rotation.y = (Math.random() - 0.5) * 0.08;
         bundle.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) {

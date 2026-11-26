@@ -112,30 +112,38 @@ export default function AuctionModal({
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-2 mb-3">
-            {[10, 50, 100].map((inc) => {
-              const canBid = Boolean(
-                me && !me.bankrupt && !isLeading && myMoney >= auction.bid + inc
-              );
-              return (
-                <button
-                  key={inc}
-                  onClick={() => onBid(inc)}
-                  disabled={!canBid}
-                  className={`retro-btn py-2.5 text-sm font-black font-mono ${
-                    canBid
-                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                      : 'bg-[#173623] text-slate-400 opacity-45 cursor-not-allowed'
-                  }`}
-                >
-                  +৳{inc}
-                </button>
-              );
-            })}
-          </div>
-          <div className="text-[11px] text-center text-emerald-100/75 font-semibold">
-            অন্যান্য খেলোয়াড় ও বটরা লাইভ নিলামে অংশ নিচ্ছে
-          </div>
+          {me?.bankrupt ? (
+            <div className="bg-rose-500/15 border border-rose-400/35 rounded-xl text-rose-200 text-xs font-bold text-center py-3 px-3 mb-2">
+              💀 আপনি দেউলিয়া হয়ে গেছেন — এখন কেবল লাইভ নিলাম দেখছেন।
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-2 mb-3">
+                {[10, 50, 100].map((inc) => {
+                  const canBid = Boolean(
+                    me && !me.bankrupt && !isLeading && myMoney >= auction.bid + inc
+                  );
+                  return (
+                    <button
+                      key={inc}
+                      onClick={() => onBid(inc)}
+                      disabled={!canBid}
+                      className={`retro-btn py-2.5 text-sm font-black font-mono ${
+                        canBid
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                          : 'bg-[#173623] text-slate-400 opacity-45 cursor-not-allowed'
+                      }`}
+                    >
+                      +৳{inc}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[11px] text-center text-emerald-100/75 font-semibold">
+                অন্যান্য খেলোয়াড় ও বটরা লাইভ নিলামে অংশ নিচ্ছে
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

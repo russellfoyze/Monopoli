@@ -51,14 +51,14 @@ export default function SoundboardBar({
 
   return (
     <>
-      {/* Mobile / Compact Single-Line Reaction Toast */}
+      {/* Mobile / Compact Reaction Toast */}
       {showToast && memeInfo && memeInfo.visible && (
-        <div className="md:hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3 w-full max-w-md flex justify-center">
+        <div className="md:hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3 w-full max-w-md flex justify-center">
           <div className="retro-panel-dark border-amber-400/70 text-[#fde047] px-3 py-1.5 text-center animate-pop flex items-center gap-2 max-w-[92vw]">
             <span className="text-[10px] font-black uppercase bg-rose-700 text-white px-2 py-0.5 rounded-full flex-shrink-0">
               {memeInfo.tag}
             </span>
-            <span className="text-xs font-bold leading-tight truncate font-bengali">
+            <span className="text-xs font-bold leading-snug line-clamp-2 text-left font-bengali">
               {memeInfo.text}
             </span>
           </div>

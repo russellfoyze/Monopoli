@@ -98,11 +98,13 @@ export default function TradeModal({
       incomingTrade.offerProps.every(
         (id) => state.propertyOwners[id] === fromPlayer.id && (state.houses[id] || 0) === 0
       );
-    const canAccept = Boolean(canAfford && ownsRequested && senderStillValid);
+    const canAccept = Boolean(
+      me && !me.bankrupt && canAfford && ownsRequested && senderStillValid
+    );
 
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#041007]/85 p-2.5 sm:p-4">
-        <div className="w-full max-w-md max-h-[90dvh] flex flex-col retro-panel-dark animate-pop">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#041007]/80 backdrop-blur-sm p-2.5 sm:p-4">
+        <div className="w-full max-w-md max-h-[90dvh] flex flex-col retro-panel-dark animate-pop overflow-hidden">
           <div className="retro-titlebar px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-base">🤝</span>
@@ -112,7 +114,7 @@ export default function TradeModal({
             </div>
             {fromPlayer && (
               <span
-                className="px-2 py-0.5 text-[11px] font-black text-white border border-black flex items-center gap-1 flex-shrink-0"
+                className="px-2 py-0.5 text-[11px] font-black text-white rounded-full border border-white/25 shadow-sm flex items-center gap-1 flex-shrink-0"
                 style={{ backgroundColor: fromPlayer.color }}
               >
                 <span>{fromToken?.icon || '👤'}</span>
@@ -121,16 +123,16 @@ export default function TradeModal({
             )}
           </div>
 
-          <div className="p-3.5 sm:p-5 bg-[#143d21] overflow-y-auto">
-            <div className="retro-panel-card p-3 sm:p-3.5 mb-4 space-y-2.5 text-xs sm:text-sm">
+          <div className="p-3.5 sm:p-5 bg-[#0b2517]/60 overflow-y-auto">
+            <div className="retro-panel-card p-3 sm:p-3.5 mb-4 space-y-2.5 text-xs sm:text-sm rounded-xl">
               <div>
                 <div className="font-black text-[#14532d] mb-1">
                   {fromPlayer?.name || 'খেলোয়াড়'} আপনাকে দিচ্ছেন:
                 </div>
-                <div className="retro-lcd inline-block px-2 py-0.5 font-mono text-xs font-black mb-1">
+                <div className="retro-lcd inline-block px-2.5 py-0.5 font-mono text-xs font-black rounded-lg mb-1">
                   নগদ: ৳{incomingTrade.offerCash}
                 </div>
-                <div className="flex flex-wrap gap-1 mt-1">
+                <div className="flex flex-wrap gap-1.5 mt-1">
                   {incomingTrade.offerProps.length === 0 ? (
                     <span className="text-xs text-[#14532d]/70 italic">কোনো জমি নয়</span>
                   ) : (
@@ -139,10 +141,10 @@ export default function TradeModal({
                       return (
                         <span
                           key={id}
-                          className="inline-flex items-center gap-1 bg-[#d5ecc8] border border-[#0b2413] px-2 py-0.5 text-xs font-bold"
+                          className="inline-flex items-center gap-1.5 bg-emerald-100/90 border border-emerald-700/35 rounded-lg px-2 py-0.5 text-xs font-bold text-[#052e16]"
                         >
                           <span
-                            className="w-2.5 h-2.5 border border-black"
+                            className="w-2.5 h-2.5 rounded-sm border border-black/30"
                             style={{ backgroundColor: t?.color }}
                           />
                           <span>{t?.short}</span>
@@ -156,14 +158,14 @@ export default function TradeModal({
                 </div>
               </div>
 
-              <div className="border-t-2 border-[#0b2413]/25 pt-2.5">
+              <div className="border-t border-[#0b2413]/15 pt-2.5">
                 <div className="font-black text-[#991b1b] mb-1">
                   বিনিময়ে আপনার কাছে চাইছেন:
                 </div>
-                <div className="retro-lcd inline-block px-2 py-0.5 font-mono text-xs font-black text-[#fde047] mb-1">
+                <div className="retro-lcd inline-block px-2.5 py-0.5 font-mono text-xs font-black text-[#fde047] rounded-lg mb-1">
                   নগদ: ৳{incomingTrade.reqCash}
                 </div>
-                <div className="flex flex-wrap gap-1 mt-1">
+                <div className="flex flex-wrap gap-1.5 mt-1">
                   {incomingTrade.reqProps.length === 0 ? (
                     <span className="text-xs text-[#991b1b]/70 italic">কোনো জমি নয়</span>
                   ) : (
@@ -172,10 +174,10 @@ export default function TradeModal({
                       return (
                         <span
                           key={id}
-                          className="inline-flex items-center gap-1 bg-[#fee2e2] border border-[#991b1b] px-2 py-0.5 text-xs font-bold text-[#7f1d1d]"
+                          className="inline-flex items-center gap-1.5 bg-rose-100/90 border border-rose-700/35 rounded-lg px-2 py-0.5 text-xs font-bold text-[#7f1d1d]"
                         >
                           <span
-                            className="w-2.5 h-2.5 border border-black"
+                            className="w-2.5 h-2.5 rounded-sm border border-black/30"
                             style={{ backgroundColor: t?.color }}
                           />
                           <span>{t?.short}</span>
@@ -191,7 +193,7 @@ export default function TradeModal({
             </div>
 
             {!canAccept && (
-              <div className="bg-[#450a0a] border border-[#ef4444] text-[#fecaca] text-xs font-bold px-3 py-2 mb-3">
+              <div className="bg-rose-950/90 border border-rose-400/50 rounded-xl text-[#fecaca] text-xs font-bold px-3 py-2 mb-3">
                 ⚠️ পর্যাপ্ত টাকা বা জমি না থাকায় এই প্রস্তাবটি এখন গ্রহণ করা যাবে না।
               </div>
             )}
@@ -267,23 +269,28 @@ export default function TradeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#041007]/85 p-2 sm:p-4">
-      <div className="w-full max-w-2xl retro-panel-dark animate-pop max-h-[92dvh] flex flex-col">
-        <div className="retro-titlebar px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between flex-shrink-0">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#041007]/80 backdrop-blur-sm p-2 sm:p-4">
+      <div className="w-full max-w-2xl retro-panel-dark animate-pop max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="retro-titlebar px-3 sm:px-4 py-2.5 flex items-center justify-between flex-shrink-0">
           <h3 className="text-sm sm:text-lg font-black text-[#fde047] font-vintage">
-            🤝 জমি বেচাকেনা ও চুক্তি (TRADE)
+            🤝 জমি বেচাকেনা ও চুক্তি (Trade)
           </h3>
           <button
             onClick={onClose}
-            className="retro-btn bg-[#b91c1c] hover:bg-[#dc2626] text-white px-2.5 py-1 text-xs font-black"
+            aria-label="বন্ধ করুন"
+            className="retro-btn bg-[#b91c1c] hover:bg-[#dc2626] text-white w-8 h-8 flex items-center justify-center text-xs font-black rounded-xl"
           >
-            ✕ [X]
+            ✕
           </button>
         </div>
 
-        <div className="p-3 sm:p-4 bg-[#143d21] flex flex-col flex-1 overflow-y-auto gap-3">
-          {otherPlayers.length === 0 ? (
-            <div className="retro-panel-card text-center py-8 px-4 text-sm font-bold">
+        <div className="p-3 sm:p-4 bg-[#0b2517]/60 flex flex-col flex-1 overflow-y-auto gap-3">
+          {me?.bankrupt ? (
+            <div className="retro-panel-card text-center py-8 px-4 text-sm font-bold text-[#991b1b] rounded-xl">
+              💀 দেউলিয়া হওয়ার পর নতুন চুক্তি করা যায় না!
+            </div>
+          ) : otherPlayers.length === 0 ? (
+            <div className="retro-panel-card text-center py-8 px-4 text-sm font-bold rounded-xl">
               চুক্তি করার মতো কোনো সক্রিয় প্রতিপক্ষ নেই!
             </div>
           ) : (
@@ -309,14 +316,14 @@ export default function TradeModal({
                           setReqProps([]);
                           setReqCash(0);
                         }}
-                        className={`retro-btn flex items-center gap-1.5 px-2.5 py-1.5 text-left flex-shrink-0 transition ${
+                        className={`retro-btn flex items-center gap-1.5 px-2.5 py-1.5 text-left flex-shrink-0 transition rounded-xl ${
                           active
                             ? 'bg-[#facc15] text-[#051c0c] ring-2 ring-white'
-                            : 'bg-[#0b2613] hover:bg-[#163f22] text-emerald-100'
+                            : 'bg-[#0b2613]/90 hover:bg-[#163f22] text-emerald-100'
                         }`}
                       >
                         <span
-                          className="w-6 h-6 flex items-center justify-center border border-black text-sm flex-shrink-0"
+                          className="w-6 h-6 rounded-lg flex items-center justify-center border border-black/35 text-sm flex-shrink-0 shadow-sm"
                           style={{ backgroundColor: p.color }}
                         >
                           {tok?.icon || '👤'}
@@ -337,7 +344,7 @@ export default function TradeModal({
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
                 {/* Your Offer */}
-                <div className="retro-panel-card p-2.5 sm:p-3 flex flex-col">
+                <div className="retro-panel-card p-2.5 sm:p-3 flex flex-col rounded-xl">
                   <div className="flex items-center justify-between border-b border-[#0b2413]/25 pb-1 mb-2">
                     <span className="text-xs font-black text-[#14532d]">
                       আপনি দেবেন ({me?.name})
@@ -413,27 +420,27 @@ export default function TradeModal({
                         return (
                           <label
                             key={tid}
-                            className={`flex items-center gap-2 border px-2 py-1.5 cursor-pointer font-bold transition ${
+                            className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer font-bold transition ${
                               isChecked
-                                ? 'bg-[#bbf7d0] border-[#15803d] ring-1 ring-[#15803d]'
-                                : 'bg-[#d5ecc8] border-[#0b2413]'
+                                ? 'bg-emerald-200/90 border-[#15803d] ring-1 ring-[#15803d]'
+                                : 'bg-emerald-50/85 border-emerald-900/25 hover:border-emerald-700/50'
                             }`}
                           >
                             <input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => toggleOfferProp(tid)}
-                              className="accent-[#15803d]"
+                              className="accent-[#15803d] rounded"
                             />
                             <span
-                              className="w-2.5 h-2.5 border border-black flex-shrink-0"
+                              className="w-2.5 h-2.5 rounded-sm border border-black/30 flex-shrink-0"
                               style={{ background: t.color }}
                             />
                             <span className="truncate text-[#06180c] flex-1">
                               {t.short} (৳{t.price})
                             </span>
                             {isMort && (
-                              <span className="text-[10px] bg-[#991b1b] text-white px-1 font-bold">
+                              <span className="text-[10px] bg-[#991b1b] text-white px-1.5 py-0.5 rounded font-bold">
                                 বন্ধক
                               </span>
                             )}
@@ -445,7 +452,7 @@ export default function TradeModal({
                 </div>
 
                 {/* Target's Offer */}
-                <div className="retro-panel-card p-2.5 sm:p-3 flex flex-col">
+                <div className="retro-panel-card p-2.5 sm:p-3 flex flex-col rounded-xl">
                   <div className="flex items-center justify-between border-b border-[#0b2413]/25 pb-1 mb-2">
                     <span className="text-xs font-black text-[#991b1b] truncate max-w-[160px]">
                       আপনি চাইছেন ({targetPlayer?.name || '...'})
@@ -521,27 +528,27 @@ export default function TradeModal({
                         return (
                           <label
                             key={tid}
-                            className={`flex items-center gap-2 border px-2 py-1.5 cursor-pointer font-bold transition ${
+                            className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer font-bold transition ${
                               isChecked
-                                ? 'bg-[#fecaca] border-[#b91c1c] ring-1 ring-[#b91c1c]'
-                                : 'bg-[#d5ecc8] border-[#0b2413]'
+                                ? 'bg-rose-200/90 border-[#b91c1c] ring-1 ring-[#b91c1c]'
+                                : 'bg-emerald-50/85 border-emerald-900/25 hover:border-rose-700/50'
                             }`}
                           >
                             <input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() => toggleReqProp(tid)}
-                              className="accent-[#b91c1c]"
+                              className="accent-[#b91c1c] rounded"
                             />
                             <span
-                              className="w-2.5 h-2.5 border border-black flex-shrink-0"
+                              className="w-2.5 h-2.5 rounded-sm border border-black/30 flex-shrink-0"
                               style={{ background: t.color }}
                             />
                             <span className="truncate text-[#06180c] flex-1">
                               {t.short} (৳{t.price})
                             </span>
                             {isMort && (
-                              <span className="text-[10px] bg-[#991b1b] text-white px-1 font-bold">
+                              <span className="text-[10px] bg-[#991b1b] text-white px-1.5 py-0.5 rounded font-bold">
                                 বন্ধক
                               </span>
                             )}
@@ -570,20 +577,20 @@ export default function TradeModal({
             </>
           )}
 
-          <div className="flex justify-end gap-2 border-t-2 border-[#041208] pt-2.5">
+          <div className="flex justify-end gap-2 border-t border-emerald-400/20 pt-3">
             <button
               type="button"
               onClick={onClose}
-              className="retro-btn bg-[#475569] hover:bg-[#64748b] text-white font-black px-4 py-2 text-xs"
+              className="retro-btn bg-[#475569] hover:bg-[#64748b] text-white font-black px-4 py-2 text-xs rounded-xl"
             >
               বাতিল
             </button>
-            {otherPlayers.length > 0 && (
+            {!me?.bankrupt && otherPlayers.length > 0 && (
               <button
                 type="button"
                 onClick={handleSend}
                 disabled={!hasValidExchange}
-                className="retro-btn bg-[#0369a1] hover:bg-[#0284c7] disabled:opacity-40 disabled:cursor-not-allowed text-white font-black px-5 py-2 text-xs"
+                className="retro-btn bg-[#0369a1] hover:bg-[#0284c7] disabled:opacity-40 disabled:cursor-not-allowed text-white font-black px-5 py-2 text-xs rounded-xl"
               >
                 প্রস্তাব পাঠান 🤝
               </button>

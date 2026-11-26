@@ -175,6 +175,7 @@ export default function GameClient() {
   const [cameraPreset, setCameraPreset] = useState<CameraPresetType>('classic');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
+  const [hasRolled, setHasRolled] = useState<boolean>(false);
 
   // Modals & Overlays
   const [inspectedTileId, setInspectedTileId] = useState<number | null>(null);
@@ -269,6 +270,7 @@ export default function GameClient() {
   const isAnimatingRef = useRef<boolean>(false);
   const pendingCardRef = useRef<(() => void) | null>(null);
   const lastBotTradeTurnRef = useRef<number>(0);
+  const debtCreditorRef = useRef<Record<string, string | null>>({});
 
   // Latest Refs for async callbacks & peer events
   const stateRef = useRef<GameState>(state);
@@ -281,12 +283,16 @@ export default function GameClient() {
   roomCodeRef.current = roomCode;
   const relaySeqRef = useRef<number>(0);
   const syncVerRef = useRef<number>(0);
+  const lastRelayPushAtRef = useRef<number>(0);
   const logsRef = useRef<string[]>(logs);
   logsRef.current = logs;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const postRoomRelay = useCallback((payload: Record<string, any>) => {
     if (typeof window === 'undefined') return;
+    if (payload.kind === 'HOST_SYNC') {
+      lastRelayPushAtRef.current = Date.now();
+    }
     fetch('/api/room', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -370,6 +376,8 @@ export default function GameClient() {
   );
 
   const openTradeWith = useCallback((playerId?: string | null, tileId?: number | null) => {
+    const me = stateRef.current.players.find((p) => p.id === localPlayerIdRef.current);
+    if (me?.bankrupt) return;
     setTradeTargetId(playerId ?? null);
     setTradeReqTileId(tileId ?? null);
     setIsTradeModalOpen(true);
@@ -414,6 +422,8 @@ export default function GameClient() {
 
   useEffect(() => {
     if (!state.started) {
+      setHasRolled(false);
+      debtCreditorRef.current = {};
       prevMoneyRef.current = {};
       Object.values(cashTimersRef.current).forEach(clearTimeout);
       cashTimersRef.current = {};
@@ -573,19 +583,38 @@ export default function GameClient() {
     }
   }, [postRoomRelay]);
 
+  // Keep hasRolled synced for host/guest if any post-roll state is observed
+  useEffect(() => {
+    if (!state.started) return;
+    if (
+      state.turnNumber > 1 ||
+      state.turnPhase !== 'ROLL' ||
+      state.dice[0] !== 1 ||
+      state.dice[1] !== 1 ||
+      state.doublesStreak > 0 ||
+      Object.keys(state.propertyOwners).length > 0
+    ) {
+      setHasRolled(true);
+    }
+  }, [state.started, state.turnNumber, state.turnPhase, state.dice, state.doublesStreak, state.propertyOwners]);
+
   // Resolve any other bots who fell into negative money (e.g. from COLLECT_ALL card)
   const resolveSideBotDebts = useCallback(
-    (curState: GameState, activePlayerId: string): GameState => {
+    (curState: GameState, activePlayerId: string, creditorId: string | null = null): GameState => {
       let next = curState;
       for (const p of curState.players) {
-        if (!p.bankrupt && p.isBot && p.id !== activePlayerId && p.money < 0) {
-          const liq = liquidateBotAssets(next, p.id);
-          next = liq.nextState;
-          liq.logs.forEach((l) => addLog(l));
-          if (liq.stillInDebt) {
-            soundEngine.playViral('bankrupt');
-            addLog(`💀 ${p.name} সব হারিয়ে খেলা থেকে বিদায় নিলেন!`);
-            next = applyBankruptcyToState(next, p.id);
+        if (!p.bankrupt && p.id !== activePlayerId && p.money < 0) {
+          if (p.isBot) {
+            const liq = liquidateBotAssets(next, p.id);
+            next = liq.nextState;
+            liq.logs.forEach((l) => addLog(l));
+            if (liq.stillInDebt) {
+              soundEngine.playViral('bankrupt');
+              addLog(`💀 ${p.name} সব হারিয়ে খেলা থেকে বিদায় নিলেন!`);
+              next = applyBankruptcyToState(next, p.id, creditorId);
+            }
+          } else {
+            debtCreditorRef.current[p.id] = creditorId;
           }
         }
       }
@@ -607,6 +636,9 @@ export default function GameClient() {
     const aliveCount = curState.players.filter((p) => !p.bankrupt).length;
     if (aliveCount <= 1) return;
 
+    if (curPlayer) {
+      delete debtCreditorRef.current[curPlayer.id];
+    }
     const nextState = advanceTurnState(curState);
     syncAuthoritativeState(nextState);
 
@@ -653,10 +685,21 @@ export default function GameClient() {
     const targetPlayer = curState.players.find((p) => p.id === playerId);
     if (!targetPlayer || targetPlayer.bankrupt) return;
 
-    soundEngine.playViral('bankrupt');
-    addLog(`💀 ${targetPlayer.name} সব হারিয়ে খেলা থেকে বিদায় নিলেন!`);
+    const creditorId = debtCreditorRef.current[playerId] || null;
+    delete debtCreditorRef.current[playerId];
+    const creditorPlayer =
+      creditorId && creditorId !== playerId
+        ? curState.players.find((p) => p.id === creditorId && !p.bankrupt) || null
+        : null;
 
-    const updatedState = applyBankruptcyToState(curState, playerId);
+    soundEngine.playViral('bankrupt');
+    addLog(
+      creditorPlayer
+        ? `💀 ${targetPlayer.name} দেউলিয়া হয়ে বিদায় নিলেন! অবশিষ্ট সম্পত্তি ${creditorPlayer.name}-এর কাছে গেল।`
+        : `💀 ${targetPlayer.name} সব হারিয়ে খেলা থেকে বিদায় নিলেন!`
+    );
+
+    const updatedState = applyBankruptcyToState(curState, playerId, creditorPlayer?.id || null);
     const alivePlayers = updatedState.players.filter((p) => !p.bankrupt);
 
     if (alivePlayers.length === 1) {
@@ -706,6 +749,7 @@ export default function GameClient() {
               executeBankruptcy(playerId);
               return;
             }
+            delete debtCreditorRef.current[playerId];
           }
 
           // 2. Smart Bot Trading (Bot-to-Bot, or occasional Bot-to-Human if no modal active)
@@ -780,15 +824,17 @@ export default function GameClient() {
       } else if (tile.type === 'TAX') {
         soundEngine.playViral('tax');
         addLog(`💸 ${actualPlayer.name} ${tile.name} বাবদ ৳${tile.price} ট্যাক্স দিলেন।`);
+        const nextMoney = actualPlayer.money - tile.price;
+        if (nextMoney < 0) debtCreditorRef.current[playerId] = null;
         const next: GameState = {
           ...curState,
           freeParkingPot: curState.rules.freeParking
             ? curState.freeParkingPot + tile.price
             : curState.freeParkingPot,
           players: curState.players.map((p) =>
-            p.id === playerId ? { ...p, position: targetPos, money: p.money - tile.price } : p
+            p.id === playerId ? { ...p, position: targetPos, money: nextMoney } : p
           ),
-          turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+          turnPhase: nextMoney < 0 ? 'ACTION_DONE' : rolledDouble ? 'ROLL' : 'ACTION_DONE',
         };
         syncAuthoritativeState(next);
         checkBotActionPhase(playerId);
@@ -875,14 +921,16 @@ export default function GameClient() {
             soundEngine.playViral('rent');
             triggerPlayerBubble(playerId, `😅 ৳${rent} ভাড়া দিলাম রে!`, 'sfx');
             addLog(`🏷️ ${actualPlayer.name} ${owner.name}-কে ভাড়া দিলেন ৳${rent}!`);
+            const nextMoney = actualPlayer.money - rent;
+            if (nextMoney < 0) debtCreditorRef.current[playerId] = owner.id;
             const next: GameState = {
               ...curState,
               players: curState.players.map((p) => {
-                if (p.id === playerId) return { ...p, position: targetPos, money: p.money - rent };
+                if (p.id === playerId) return { ...p, position: targetPos, money: nextMoney };
                 if (p.id === owner.id) return { ...p, money: p.money + rent };
                 return p;
               }),
-              turnPhase: rolledDouble ? 'ROLL' : 'ACTION_DONE',
+              turnPhase: nextMoney < 0 ? 'ACTION_DONE' : rolledDouble ? 'ROLL' : 'ACTION_DONE',
             };
             syncAuthoritativeState(next);
             checkBotActionPhase(playerId);
@@ -945,13 +993,14 @@ export default function GameClient() {
 
         if (result.moveSteps !== undefined && result.moveTarget !== undefined) {
           setAnimLock(true);
+          const cardDiceTotal = Math.max(2, curState.dice[0] + curState.dice[1]);
           canvasRef.current?.animatePawnHop(
             playerId,
             result.moveSteps,
             () => handleStepPassedGo(playerId),
             () => {
               setAnimLock(false);
-              resolveLanding(playerId, result.moveTarget!, 0, rolledDouble);
+              resolveLanding(playerId, result.moveTarget!, cardDiceTotal, rolledDouble);
             }
           );
           return;
@@ -962,7 +1011,14 @@ export default function GameClient() {
         else if (card.action === 'JAIL') soundEngine.playViral('jail');
         else if (card.action === 'JAIL_CARD' || card.action === 'COLLECT_ALL') soundEngine.playCash();
 
-        const resolvedState = resolveSideBotDebts(result.nextState, playerId);
+        const collectorCreditor = card.action === 'COLLECT_ALL' ? playerId : null;
+        if (card.action === 'CASH' || card.action === 'REPAIRS' || card.action === 'PAY_ALL') {
+          const updatedAct = result.nextState.players.find((p) => p.id === playerId);
+          if (updatedAct && updatedAct.money < 0) {
+            debtCreditorRef.current[playerId] = null;
+          }
+        }
+        const resolvedState = resolveSideBotDebts(result.nextState, playerId, collectorCreditor);
         syncAuthoritativeState(resolvedState);
 
         if (resolvedState.players.filter((p) => !p.bankrupt).length <= 1) {
@@ -990,12 +1046,17 @@ export default function GameClient() {
 
     const player = initial.players[initial.turnIndex];
     if (!player || player.bankrupt) return;
+    if (player.money < 0) {
+      addLog('⚠️ আগে বকেয়া টাকা শোধ করুন বা দেউলিয়া ঘোষণা করুন!');
+      return;
+    }
 
     const d1 = Math.floor(Math.random() * 6) + 1;
     const d2 = Math.floor(Math.random() * 6) + 1;
     const total = d1 + d2;
     const isDouble = d1 === d2;
 
+    setHasRolled(true);
     setAnimLock(true);
     broadcastToPeers({ type: 'ANIM_ROLL', d1, d2 });
 
@@ -1254,14 +1315,22 @@ export default function GameClient() {
             soundEngine.playViral('buy');
             canvasRef.current?.triggerTileEffect(tileId, 'buy');
             addLog(`🔨 নিলামে জয়ী! ${winnerPlayer.name} ৳${currentBid} দিয়ে ${tile.name} কিনলেন!`);
+            const updatedPlayers = s.players.map((p) =>
+              p.id === winnerPlayer.id ? { ...p, money: p.money - currentBid } : p
+            );
+            const curTurnPlayer = updatedPlayers[s.turnIndex];
+            const effectivePhase =
+              curTurnPlayer && curTurnPlayer.money < 0
+                ? 'ACTION_DONE'
+                : resumeDouble
+                ? 'ROLL'
+                : 'ACTION_DONE';
             const finalState: GameState = {
               ...s,
               auction: null,
               propertyOwners: { ...s.propertyOwners, [tileId]: winnerPlayer.id },
-              players: s.players.map((p) =>
-                p.id === winnerPlayer.id ? { ...p, money: p.money - currentBid } : p
-              ),
-              turnPhase: resumeDouble ? 'ROLL' : 'ACTION_DONE',
+              players: updatedPlayers,
+              turnPhase: effectivePhase,
             };
             syncAuthoritativeState(finalState);
             const cur = finalState.players[finalState.turnIndex];
@@ -1270,10 +1339,17 @@ export default function GameClient() {
           }
         }
         addLog(`🔨 কেউ দর না হাঁকায় ${tile.name} অবিক্রিত রয়ে গেল।`);
+        const curTurnPlayer = s.players[s.turnIndex];
+        const effectivePhase =
+          curTurnPlayer && curTurnPlayer.money < 0
+            ? 'ACTION_DONE'
+            : resumeDouble
+            ? 'ROLL'
+            : 'ACTION_DONE';
         const finalState: GameState = {
           ...s,
           auction: null,
-          turnPhase: resumeDouble ? 'ROLL' : 'ACTION_DONE',
+          turnPhase: effectivePhase,
         };
         syncAuthoritativeState(finalState);
         const cur = finalState.players[finalState.turnIndex];
@@ -1398,6 +1474,10 @@ export default function GameClient() {
       };
     }
 
+    const updatedMod = nextState.players.find((p) => p.id === player.id);
+    if (updatedMod && updatedMod.money >= 0) {
+      delete debtCreditorRef.current[player.id];
+    }
     syncAuthoritativeState(nextState);
   };
 
@@ -1706,6 +1786,7 @@ export default function GameClient() {
     } else if (msg.type === 'LOG_PUSH' && !isHostRef.current) {
       if (msg.text) pushLocalLog(msg.text);
     } else if (msg.type === 'ANIM_ROLL' && !isHostRef.current) {
+      setHasRolled(true);
       canvasRef.current?.rollDice(msg.d1, msg.d2);
     } else if (msg.type === 'TRADE_PROMPT' && !isHostRef.current) {
       if (msg.trade?.toId === localPlayerIdRef.current) {
@@ -1856,6 +1937,7 @@ export default function GameClient() {
 
     let hostRelayTimer: NodeJS.Timeout | null = null;
     let guestRelayTimer: NodeJS.Timeout | null = null;
+    const relayAbortController = new AbortController();
     let hostPollBusy = false;
     let guestPollBusy = false;
     let lastGuestRelayJoin = 0;
@@ -1879,7 +1961,7 @@ export default function GameClient() {
         hostPollBusy = true;
         hostTick++;
         try {
-          if (hostTick % 3 === 0) {
+          if (hostTick % 3 === 0 && Date.now() - lastRelayPushAtRef.current >= 2400) {
             postRoomRelay({
               room: code,
               kind: 'HOST_SYNC',
@@ -1890,8 +1972,9 @@ export default function GameClient() {
           }
           const res = await fetch(`/api/room?room=${encodeURIComponent(code)}&role=host`, {
             cache: 'no-store',
+            signal: relayAbortController.signal,
           });
-          if (res.ok) {
+          if (!unmounted && res.ok) {
             const data = await res.json();
             if (Array.isArray(data?.inbox)) {
               for (const item of data.inbox) {
@@ -1940,9 +2023,9 @@ export default function GameClient() {
           }
           const res = await fetch(
             `/api/room?room=${encodeURIComponent(code)}&role=guest&after=${relaySeqRef.current}&ver=${syncVerRef.current}`,
-            { cache: 'no-store' }
+            { cache: 'no-store', signal: relayAbortController.signal }
           );
-          if (res.ok) {
+          if (!unmounted && res.ok) {
             const data = await res.json();
             if (Array.isArray(data?.events)) {
               for (const ev of data.events) {
@@ -2288,6 +2371,7 @@ export default function GameClient() {
 
     return () => {
       unmounted = true;
+      relayAbortController.abort();
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('pagehide', handleBeforeUnload);
       if (handleWakeSync) {
@@ -2764,13 +2848,22 @@ export default function GameClient() {
     return (
       <>
         {state.turnPhase === 'ROLL' && (
-          <button
-            onClick={onRollClicked}
-            disabled={isAnimating}
-            className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${wCls}`}
-          >
-            🎲 ছক্কা চালুন
-          </button>
+          curPlayer.money < 0 ? (
+            <button
+              onClick={onBankruptClicked}
+              className={`retro-btn bg-[#991b1b] hover:bg-[#b91c1c] text-[#fde047] font-black px-3 py-1.5 text-xs ${wCls}`}
+            >
+              🏳️ দেউলিয়া ঘোষণা
+            </button>
+          ) : (
+            <button
+              onClick={onRollClicked}
+              disabled={isAnimating}
+              className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${wCls}`}
+            >
+              🎲 ছক্কা চালুন
+            </button>
+          )
         )}
 
         {state.turnPhase === 'ROLL' && !isAnimating && curPlayer?.inJail && (
@@ -3011,12 +3104,14 @@ export default function GameClient() {
     const bubbleInfo = playerBubbles[p.id];
     const hasIncomingFromThis = incomingTrade?.fromId === p.id;
 
+    const localIsBankrupt = Boolean(localPlayer?.bankrupt);
+
     return (
       <div
         key={p.id}
-        className={`relative retro-panel-dark px-2 py-1.5 flex flex-col gap-1 transition flex-shrink-0 ${
-          sidebarCard ? 'w-full' : 'min-w-[172px]'
-        } ${
+        className={`relative retro-panel-dark ${
+          sidebarCard ? 'px-2.5 py-1.5 w-full' : 'px-1.5 py-1 w-full min-w-0'
+        } flex flex-col gap-1 transition ${
           p.bankrupt
             ? 'opacity-45 grayscale'
             : isTurn
@@ -3024,43 +3119,32 @@ export default function GameClient() {
             : 'hover:border-emerald-400/35'
         }`}
       >
-        {deltaInfo && (
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <div
-            key={deltaInfo.key}
-            className={`animate-cash-float pointer-events-none absolute -top-2.5 right-1.5 z-30 px-2 py-0.5 rounded-full text-[10px] font-mono font-black shadow-md whitespace-nowrap ${
-              deltaInfo.delta > 0
-                ? 'bg-emerald-500 text-emerald-950'
-                : 'bg-rose-600 text-white'
-            }`}
-          >
-            {deltaInfo.delta > 0 ? `+৳${deltaInfo.delta}` : `-৳${Math.abs(deltaInfo.delta)}`}
-          </div>
-        )}
-
-        <div className="flex items-center gap-2">
-          <div
-            className={`relative w-8 h-8 rounded-xl flex items-center justify-center border border-white/25 text-base flex-shrink-0 shadow-md ${
+            className={`relative ${
+              sidebarCard ? 'w-8 h-8 text-base' : 'w-6 h-6 text-xs'
+            } rounded-lg sm:rounded-xl flex items-center justify-center border border-white/25 flex-shrink-0 shadow-md ${
               isTurn && !p.bankrupt ? 'ring-2 ring-amber-300/80' : ''
             }`}
             style={{ backgroundColor: p.color }}
-            title={`${p.name} (${tokenObj?.label || ''})`}
+            title={`${p.name} (${tokenObj?.label || ''})${p.inJail ? ' • জেলে বন্দি' : ''}`}
           >
             <span>{tokenObj?.icon || '👤'}</span>
-            {p.inJail && (
-              <span
-                className="absolute -bottom-1 -right-1 text-[9px] bg-slate-950/90 rounded-full px-0.5 leading-none border border-white/20"
-                title="জেলে বন্দি"
-              >
-                🔒
-              </span>
-            )}
           </div>
 
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 min-w-0">
               <span className="text-[11px] font-black text-white truncate">
                 {p.name}
               </span>
+              {p.inJail && !p.bankrupt && (
+                <span
+                  className="text-[8px] font-black px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 flex-shrink-0 whitespace-nowrap"
+                  title="জেলে বন্দি"
+                >
+                  🔒{sidebarCard ? ' জেল' : ''}
+                </span>
+              )}
               {isMe && (
                 <span className="text-[8px] font-black uppercase px-1 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 flex-shrink-0">
                   আপনি
@@ -3079,11 +3163,23 @@ export default function GameClient() {
               >
                 ৳{p.money}
               </span>
+              {deltaInfo && (
+                <span
+                  key={deltaInfo.key}
+                  className={`animate-cash-float px-1 py-0.2 rounded text-[9px] font-mono font-black whitespace-nowrap flex-shrink-0 ${
+                    deltaInfo.delta > 0
+                      ? 'bg-emerald-500/90 text-emerald-950'
+                      : 'bg-rose-600/95 text-white'
+                  }`}
+                >
+                  {deltaInfo.delta > 0 ? `+৳${deltaInfo.delta}` : `-৳${Math.abs(deltaInfo.delta)}`}
+                </span>
+              )}
               <span className="text-[10px] text-amber-300 font-black font-mono whitespace-nowrap flex-shrink-0">
                 🏠{propCount}
               </span>
               {sidebarCard && posTile && !p.bankrupt && (
-                <span className="text-[9px] text-emerald-200/70 truncate min-w-0">
+                <span className="text-[9px] text-emerald-200/75 truncate min-w-0">
                   • 📍{posTile.short}
                 </span>
               )}
@@ -3098,7 +3194,9 @@ export default function GameClient() {
                     type="button"
                     onClick={() => setIsPropsModalOpen(true)}
                     title="আপনার সম্পত্তি"
-                    className="retro-btn bg-emerald-800/80 hover:bg-emerald-600 text-amber-300 p-1.5 text-[10px] leading-none rounded-lg"
+                    className={`retro-btn bg-emerald-800/80 hover:bg-emerald-600 text-amber-300 ${
+                      sidebarCard ? 'p-1.5 text-[10px]' : 'p-1 text-[9px]'
+                    } leading-none rounded-lg`}
                   >
                     🏠
                   </button>
@@ -3106,32 +3204,40 @@ export default function GameClient() {
                     type="button"
                     onClick={() => setIsChatOpen(true)}
                     title="মেসেজ ও আড্ডা"
-                    className="retro-btn bg-emerald-900/90 hover:bg-emerald-700 text-white p-1.5 text-[10px] leading-none rounded-lg"
+                    className={`retro-btn bg-emerald-900/90 hover:bg-emerald-700 text-white ${
+                      sidebarCard ? 'p-1.5 text-[10px]' : 'p-1 text-[9px]'
+                    } leading-none rounded-lg`}
                   >
                     💬
                   </button>
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      hasIncomingFromThis ? setIsTradeModalOpen(true) : openTradeWith(p.id)
-                    }
-                    title={`${p.name}-এর সাথে চুক্তি (Trade)`}
-                    className={`retro-btn p-1.5 text-[10px] leading-none rounded-lg ${
-                      hasIncomingFromThis
-                        ? 'bg-amber-400 text-slate-950 animate-pulse'
-                        : 'bg-sky-700/90 hover:bg-sky-500 text-white'
-                    }`}
-                  >
-                    🤝
-                  </button>
+                  {!localIsBankrupt && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        hasIncomingFromThis ? setIsTradeModalOpen(true) : openTradeWith(p.id)
+                      }
+                      title={`${p.name}-এর সাথে চুক্তি (Trade)`}
+                      className={`retro-btn ${
+                        sidebarCard ? 'p-1.5 text-[10px]' : 'p-1 text-[9px]'
+                      } leading-none rounded-lg ${
+                        hasIncomingFromThis
+                          ? 'bg-amber-400 text-slate-950 animate-pulse'
+                          : 'bg-sky-700/90 hover:bg-sky-500 text-white'
+                      }`}
+                    >
+                      🤝
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => focusMessagePlayer(p)}
                     title={`${p.name}-কে মেসেজ দিন`}
-                    className="retro-btn bg-emerald-700/90 hover:bg-emerald-500 text-white p-1.5 text-[10px] leading-none rounded-lg"
+                    className={`retro-btn bg-emerald-700/90 hover:bg-emerald-500 text-white ${
+                      sidebarCard ? 'p-1.5 text-[10px]' : 'p-1 text-[9px]'
+                    } leading-none rounded-lg`}
                   >
                     💬
                   </button>
@@ -3229,7 +3335,7 @@ export default function GameClient() {
       {state.started && isDesktop && (
         <div className="relative z-10 flex h-[100dvh] w-screen justify-between items-stretch p-2.5 lg:p-3.5 gap-2 pointer-events-none">
           {/* LEFT SIDEBAR: Brand/Options + Detailed Stacked Players + Event Ticker */}
-          <div className="w-[208px] lg:w-[244px] h-full flex flex-col justify-between gap-2 pointer-events-none flex-shrink-0">
+          <div className="w-[236px] lg:w-[266px] h-full flex flex-col justify-between gap-2 pointer-events-none flex-shrink-0">
             <div className="flex flex-col gap-2 min-h-0 flex-1">
               {/* Modern Left Header Control Card */}
               <div className="relative z-30 retro-panel-dark p-2.5 flex flex-col gap-2 pointer-events-auto flex-shrink-0">
@@ -3273,7 +3379,7 @@ export default function GameClient() {
               </div>
 
               {/* Stacked Rich Player Roster */}
-              <div className="relative z-10 flex-1 flex flex-col gap-2 overflow-y-auto no-scrollbar pt-3 -mt-2 pb-1 pointer-events-auto">
+              <div className="relative z-10 flex-1 flex flex-col gap-1.5 overflow-y-auto no-scrollbar pt-1 pb-1 pointer-events-auto">
                 {state.players.map((p, idx) => renderPlayerCard(p, idx, true))}
               </div>
             </div>
@@ -3284,13 +3390,13 @@ export default function GameClient() {
                 <button
                   type="button"
                   onClick={() => setIsChatOpen(true)}
-                  className="w-full retro-panel-dark px-2.5 py-1.5 text-[10px] text-emerald-100 truncate flex items-center gap-1.5 hover:border-amber-400/50 text-left"
+                  className="w-full retro-panel-dark px-2.5 py-1.5 text-[10px] text-emerald-100 flex items-start gap-1.5 hover:border-amber-400/50 text-left leading-snug"
                   title="খেলার সব খবর দেখতে ক্লিক করুন"
                 >
                   <span className="text-amber-300 font-mono font-black flex-shrink-0">
                     পালা {state.turnNumber}:
                   </span>
-                  <span className="truncate font-bengali">{logs[0]}</span>
+                  <span className="line-clamp-2 font-bengali">{logs[0]}</span>
                 </button>
               )}
               {renderChatDrawer(true)}
@@ -3301,7 +3407,7 @@ export default function GameClient() {
           <div className="flex-1 pointer-events-none" />
 
           {/* RIGHT SIDEBAR: Room/Toast + Tile Preview + Pipped Dice Console + Asset/Social Grid */}
-          <div className="w-[198px] lg:w-[232px] h-full flex flex-col justify-between items-end gap-2 pointer-events-none flex-shrink-0">
+          <div className="w-[214px] lg:w-[244px] h-full flex flex-col justify-between items-end gap-2 pointer-events-none flex-shrink-0">
             {/* Top-Right Room/Invite Card + Live Reaction Card */}
             <div className="w-full flex flex-col gap-2 pointer-events-auto">
               <div className="retro-panel-dark p-2 flex items-center justify-between gap-1.5">
@@ -3395,8 +3501,14 @@ export default function GameClient() {
                       🎲 পালা {state.turnNumber}
                     </div>
                     <div className="text-[10px] font-mono text-emerald-200/80">
-                      মোট: {state.dice[0] + state.dice[1]}
-                      {state.dice[0] === state.dice[1] ? ' • ডাবল!' : ''}
+                      {hasRolled ? (
+                        <>
+                          মোট: {state.dice[0] + state.dice[1]}
+                          {state.dice[0] === state.dice[1] ? ' • ডাবল!' : ''}
+                        </>
+                      ) : (
+                        'চালার জন্য প্রস্তুত'
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -3421,8 +3533,9 @@ export default function GameClient() {
 
                 <button
                   onClick={() => openTradeWith(null, null)}
-                  title="জমি বেচাকেনা ও চুক্তি"
-                  className={`relative retro-btn font-black px-1.5 py-2 text-[11px] flex items-center justify-center gap-1 ${
+                  disabled={Boolean(localPlayer?.bankrupt)}
+                  title={localPlayer?.bankrupt ? 'দেউলিয়া হওয়ার পর চুক্তি বন্ধ' : 'জমি বেচাকেনা ও চুক্তি'}
+                  className={`relative retro-btn font-black px-1.5 py-2 text-[11px] flex items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
                     incomingTrade
                       ? 'bg-amber-400 text-slate-950 animate-pulse'
                       : 'bg-sky-700/90 hover:bg-sky-500 text-white'
@@ -3502,7 +3615,7 @@ export default function GameClient() {
               </div>
             </div>
 
-            <div className="relative z-10 flex flex-nowrap gap-1.5 pointer-events-auto overflow-x-auto no-scrollbar pt-3 -mt-3 pb-0.5 max-w-full">
+            <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 gap-1 pointer-events-auto max-w-full">
               {state.players.map((p, idx) => renderPlayerCard(p, idx, false))}
             </div>
 
@@ -3596,7 +3709,9 @@ export default function GameClient() {
 
               <button
                 onClick={() => openTradeWith(null, null)}
-                className={`relative retro-btn font-black px-2 py-1.5 text-xs flex items-center gap-1 ${
+                disabled={Boolean(localPlayer?.bankrupt)}
+                title={localPlayer?.bankrupt ? 'দেউলিয়া হওয়ার পর চুক্তি বন্ধ' : 'চুক্তি'}
+                className={`relative retro-btn font-black px-2 py-1.5 text-xs flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed ${
                   incomingTrade ? 'bg-amber-400 text-slate-950 animate-pulse' : 'bg-sky-700 text-white'
                 }`}
               >
