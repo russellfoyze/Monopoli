@@ -166,6 +166,26 @@ body {
   animation: popIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes cardFlipReveal {
+  0% {
+    opacity: 0;
+    transform: perspective(1000px) translateY(34px) scale(0.42) rotateX(-78deg) rotateZ(-8deg);
+  }
+  58% {
+    opacity: 1;
+    transform: perspective(1000px) translateY(-6px) scale(1.04) rotateX(8deg) rotateZ(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1000px) translateY(0) scale(1) rotateX(0deg) rotateZ(0deg);
+  }
+}
+
+.animate-card-reveal {
+  animation: cardFlipReveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: center center;
+}
+
 .animate-meme {
   animation: memeBounce 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

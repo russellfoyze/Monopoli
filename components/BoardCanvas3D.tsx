@@ -26,6 +26,8 @@ export interface BoardCanvas3DHandle {
     onStepPassedGo?: () => void,
     onComplete?: () => void
   ) => void;
+  animateCardDraw: (deckType: 'CHANCE' | 'CHEST', onComplete?: () => void) => void;
+  animatePoliceEscort: (playerId: string, fromTile: number, onComplete?: () => void) => void;
   setCameraPreset: (preset: CameraPresetType) => void;
   triggerTileEffect: (tileId: number, effect: BoardEffectType, accentColor?: string) => void;
 }
@@ -265,6 +267,77 @@ function createCardTopTexture(kind: 'CHEST' | 'CHANCE', lang: Language = 'bn'): 
     ctx.fillText(isChance ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা', 128, 116, 220);
   }
 
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function createCardBackRevealTexture(kind: 'CHANCE' | 'CHEST', lang: Language = 'bn'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 300;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const isChance = kind === 'CHANCE';
+    const grad = ctx.createLinearGradient(0, 0, 512, 300);
+    if (isChance) {
+      grad.addColorStop(0, '#065f46');
+      grad.addColorStop(1, '#022c22');
+    } else {
+      grad.addColorStop(0, '#be185d');
+      grad.addColorStop(1, '#4c0519');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 300);
+
+    // Outer metallic border & filigree inner frame
+    ctx.strokeStyle = isChance ? '#facc15' : '#fbcfe8';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(14, 14, 484, 272);
+    ctx.strokeStyle = isChance ? 'rgba(253, 224, 71, 0.55)' : 'rgba(244, 114, 182, 0.65)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeRect(26, 26, 460, 248);
+    ctx.setLineDash([]);
+
+    // Corner sparkles
+    ctx.fillStyle = isChance ? '#fde047' : '#f9a8d4';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    [
+      [46, 46],
+      [466, 46],
+      [46, 254],
+      [466, 254],
+    ].forEach(([cx, cy]) => ctx.fillText('✦', cx, cy));
+
+    // Glowing badge behind emblem
+    ctx.beginPath();
+    ctx.arc(256, 108, 46, 0, Math.PI * 2);
+    ctx.fillStyle = isChance ? 'rgba(250, 204, 21, 0.16)' : 'rgba(244, 114, 182, 0.2)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isChance ? 'rgba(250, 204, 21, 0.5)' : 'rgba(251, 207, 232, 0.55)';
+    ctx.stroke();
+
+    ctx.font = 'bold 54px "Noto Sans Bengali", sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(isChance ? '❓' : '💼', 256, 110);
+
+    ctx.fillStyle = isChance ? '#fde047' : '#ffffff';
+    ctx.font = '900 42px "Noto Sans Bengali", "Inter", sans-serif';
+    ctx.fillText(
+      lang === 'en' ? (isChance ? 'CHANCE' : 'COMMUNITY CHEST') : isChance ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা',
+      256,
+      188,
+      430
+    );
+
+    ctx.fillStyle = isChance ? '#a7f3d0' : '#fbcfe8';
+    ctx.font = 'bold 21px "Noto Sans Bengali", "Inter", sans-serif';
+    ctx.fillText(lang === 'en' ? 'TOP CARD DRAWN' : 'ডেক থেকে কার্ড তোলা হলো', 256, 238, 420);
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = 8;
   return tex;
@@ -1004,6 +1077,267 @@ function buildTokenMesh(tokenType: PlayerTokenType, colorHex: string): THREE.Gro
   return group;
 }
 
+function createPoliceSideDecalTexture(lang: Language = 'bn'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 0, 256, 96);
+
+    // Police side crest badge
+    ctx.beginPath();
+    ctx.arc(46, 48, 28, 0, Math.PI * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#facc15';
+    ctx.stroke();
+
+    ctx.fillStyle = '#0369a1';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('★', 46, 49);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 44px "Noto Sans Bengali", "Inter", sans-serif';
+    ctx.fillText(lang === 'en' ? 'POLICE' : 'পুলিশ', 158, 52, 165);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function buildPoliceCarMesh(lang: Language = 'bn') {
+  const disposables: Array<{ dispose: () => void }> = [];
+  const track = <T extends { dispose: () => void }>(item: T): T => {
+    disposables.push(item);
+    return item;
+  };
+
+  const group = new THREE.Group();
+  const policeBlueMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: '#0284c7',
+      roughness: 0.16,
+      metalness: 0.45,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.12,
+    })
+  );
+  const darkBaseMat = track(
+    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.45, metalness: 0.35 })
+  );
+  const chromeMat = track(
+    new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.14, metalness: 0.92 })
+  );
+  const glassMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: '#0f172a',
+      emissive: '#1e293b',
+      emissiveIntensity: 0.25,
+      roughness: 0.08,
+      metalness: 0.85,
+      clearcoat: 1.0,
+    })
+  );
+  const tireMat = track(
+    new THREE.MeshStandardMaterial({ color: '#090d16', roughness: 0.72, metalness: 0.12 })
+  );
+  const rimMat = track(
+    new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.18, metalness: 0.88 })
+  );
+  const headlightMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#fef9c3',
+      emissive: '#fde047',
+      emissiveIntensity: 1.5,
+      roughness: 0.15,
+    })
+  );
+  const taillightMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#dc2626',
+      emissiveIntensity: 1.0,
+      roughness: 0.2,
+    })
+  );
+  const redLightMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#dc2626',
+      emissiveIntensity: 2.4,
+      roughness: 0.12,
+    })
+  );
+  const blueLightMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#2563eb',
+      emissiveIntensity: 2.4,
+      roughness: 0.12,
+    })
+  );
+
+  const carBody = new THREE.Group();
+  group.add(carBody);
+
+  // Bangladesh Police Pickup SUV Body (Double-cab + enclosed canopy matching photo)
+  const chassis = new THREE.Mesh(track(new THREE.BoxGeometry(1.22, 0.24, 0.62)), policeBlueMat);
+  chassis.position.y = 0.34;
+  const frontHood = new THREE.Mesh(track(new THREE.BoxGeometry(0.36, 0.14, 0.56)), policeBlueMat);
+  frontHood.position.set(0.41, 0.40, 0);
+  frontHood.rotation.z = -0.14;
+  const cab = new THREE.Mesh(track(new THREE.BoxGeometry(0.50, 0.26, 0.56)), policeBlueMat);
+  cab.position.set(0.08, 0.57, 0);
+  const cabGlass = new THREE.Mesh(track(new THREE.BoxGeometry(0.52, 0.18, 0.58)), glassMat);
+  cabGlass.position.set(0.08, 0.56, 0);
+  const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(0.45, 0.25, 0.56)), policeBlueMat);
+  canopy.position.set(-0.37, 0.56, 0);
+  const canopyGlass = new THREE.Mesh(track(new THREE.BoxGeometry(0.36, 0.13, 0.58)), glassMat);
+  canopyGlass.position.set(-0.37, 0.57, 0);
+
+  // Roof rails & side step boards & front steel bull bar
+  [-0.21, 0.21].forEach((rz) => {
+    const rail = new THREE.Mesh(track(new THREE.BoxGeometry(0.76, 0.035, 0.035)), darkBaseMat);
+    rail.position.set(-0.14, 0.71, rz);
+    carBody.add(rail);
+  });
+  [-0.33, 0.33].forEach((sz) => {
+    const step = new THREE.Mesh(track(new THREE.BoxGeometry(0.62, 0.04, 0.07)), chromeMat);
+    step.position.set(-0.02, 0.19, sz);
+    carBody.add(step);
+  });
+  const bullBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.16, 0.40)), chromeMat);
+  bullBar.position.set(0.64, 0.33, 0);
+  const fBumper = new THREE.Mesh(track(new THREE.BoxGeometry(0.07, 0.08, 0.65)), darkBaseMat);
+  fBumper.position.set(0.60, 0.23, 0);
+  const rBumper = new THREE.Mesh(track(new THREE.BoxGeometry(0.07, 0.08, 0.65)), darkBaseMat);
+  rBumper.position.set(-0.62, 0.23, 0);
+
+  // Police door decals ("পুলিশ" / "POLICE" + star crest on both sides)
+  const sideTex = track(createPoliceSideDecalTexture(lang));
+  const sideMat = track(
+    new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.25, metalness: 0.15 })
+  );
+  const decalGeo = track(new THREE.PlaneGeometry(0.56, 0.19));
+  const rightDecal = new THREE.Mesh(decalGeo, sideMat);
+  rightDecal.position.set(-0.05, 0.34, 0.314);
+  const leftDecal = new THREE.Mesh(decalGeo, sideMat);
+  leftDecal.rotation.y = Math.PI;
+  leftDecal.position.set(-0.05, 0.34, -0.314);
+  carBody.add(rightDecal, leftDecal);
+
+  // Headlights & Taillights
+  [-0.20, 0.20].forEach((lz) => {
+    const hl = new THREE.Mesh(track(new THREE.BoxGeometry(0.05, 0.08, 0.12)), headlightMat);
+    hl.position.set(0.60, 0.35, lz);
+    const tl = new THREE.Mesh(track(new THREE.BoxGeometry(0.05, 0.08, 0.12)), taillightMat);
+    tl.position.set(-0.61, 0.37, lz);
+    carBody.add(hl, tl);
+  });
+
+  // Roof Red & Blue Lightbar (prominent flashing beacon on top!)
+  const barBase = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.04, 0.56)), chromeMat);
+  barBase.position.set(0.08, 0.72, 0);
+  const redPod = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.13, 0.24)), redLightMat);
+  redPod.position.set(0.08, 0.79, -0.16);
+  const midSpeaker = new THREE.Mesh(track(new THREE.BoxGeometry(0.17, 0.11, 0.08)), chromeMat);
+  midSpeaker.position.set(0.08, 0.78, 0);
+  const bluePod = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.13, 0.24)), blueLightMat);
+  bluePod.position.set(0.08, 0.79, 0.16);
+
+  const haloGeo = track(new THREE.SphereGeometry(0.27, 12, 12));
+  const redHaloMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#ff2a2a',
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    })
+  );
+  const blueHaloMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
+    })
+  );
+  const redHalo = new THREE.Mesh(haloGeo, redHaloMat);
+  redHalo.position.set(0.08, 0.82, -0.16);
+  const blueHalo = new THREE.Mesh(haloGeo, blueHaloMat);
+  blueHalo.position.set(0.08, 0.82, 0.16);
+
+  const sirenLight = new THREE.PointLight(0xef4444, 5.0, 8.0);
+  sirenLight.position.set(0.08, 1.15, 0);
+
+  carBody.add(
+    chassis,
+    frontHood,
+    cab,
+    cabGlass,
+    canopy,
+    canopyGlass,
+    bullBar,
+    fBumper,
+    rBumper,
+    barBase,
+    redPod,
+    midSpeaker,
+    bluePod,
+    redHalo,
+    blueHalo,
+    sirenLight
+  );
+
+  // 4 Rugged SUV Wheels
+  const wheels: THREE.Group[] = [];
+  const tireGeo = track(new THREE.CylinderGeometry(0.165, 0.165, 0.11, 16));
+  const rimGeo = track(new THREE.CylinderGeometry(0.095, 0.095, 0.122, 12));
+  [
+    [0.37, 0.21, 0.315],
+    [-0.37, 0.21, 0.315],
+    [0.37, 0.21, -0.315],
+    [-0.37, 0.21, -0.315],
+  ].forEach(([wx, wy, wz]) => {
+    const wg = new THREE.Group();
+    wg.position.set(wx, wy, wz);
+    const tire = new THREE.Mesh(tireGeo, tireMat);
+    tire.rotation.x = Math.PI / 2;
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    rim.rotation.x = Math.PI / 2;
+    wg.add(tire, rim);
+    carBody.add(wg);
+    wheels.push(wg);
+  });
+
+  group.scale.set(1.26, 1.26, 1.26);
+  group.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o !== redHalo && o !== blueHalo) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+
+  return {
+    group,
+    carBody,
+    wheels,
+    redLightMat,
+    blueLightMat,
+    redHalo,
+    blueHalo,
+    sirenLight,
+    dispose: () => {
+      disposables.forEach((d) => d.dispose());
+    },
+  };
+}
+
 function buildHouseMesh(ownerColor?: string): THREE.Group {
   const g = new THREE.Group();
 
@@ -1296,6 +1630,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
     const controlsRef = useRef<OrbitControls | null>(null);
     const boardMeshRef = useRef<THREE.Mesh | null>(null);
     const deckMaterialsRef = useRef<{ chance?: THREE.MeshStandardMaterial; chest?: THREE.MeshStandardMaterial }>({});
+    const topCardMeshesRef = useRef<{ chance?: THREE.Mesh; chest?: THREE.Mesh }>({});
     const diceMeshesRef = useRef<THREE.Mesh[]>([]);
     const pawnMeshesRef = useRef<Record<string, THREE.Group>>({});
     const buildingObjsRef = useRef<THREE.Object3D[]>([]);
@@ -1323,10 +1658,12 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
     const prevStartedRef = useRef<boolean>(state.started);
     const cameraPresetRef = useRef<CameraPresetType>(cameraPreset);
     const stateRef = useRef<GameState>(state);
+    const langRef = useRef<Language>(lang);
     const onTileClickRef = useRef<(tileId: number) => void>(onTileClick);
 
     cameraPresetRef.current = cameraPreset;
     stateRef.current = state;
+    langRef.current = lang;
     onTileClickRef.current = onTileClick;
 
     const spawnTileBurst = (tileId: number, effect: BoardEffectType, accentColor?: string) => {
@@ -1866,6 +2203,416 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           }
         }
       },
+
+      animateCardDraw(deckType: 'CHANCE' | 'CHEST', onComplete?: () => void) {
+        const scene = sceneRef.current;
+        if (!scene) {
+          if (onComplete) onComplete();
+          return;
+        }
+        if (typeof document !== 'undefined' && document.hidden) {
+          setTimeout(() => onComplete?.(), 40);
+          return;
+        }
+
+        const isChance = deckType === 'CHANCE';
+        const deckOrigin = isChance
+          ? new THREE.Vector3(4.22, 0.606, 0.59)
+          : new THREE.Vector3(-4.22, 0.606, -0.59);
+        const topCardMesh = isChance
+          ? topCardMeshesRef.current.chance
+          : topCardMeshesRef.current.chest;
+
+        if (topCardMesh) {
+          topCardMesh.visible = false;
+        }
+
+        // Expanding glow ring on deck top + sparkle burst
+        spawnCarRing(deckOrigin.x, deckOrigin.z, isChance ? '#facc15' : '#f472b6', 3.2);
+        const sparkPalette = isChance ? [0x22c55e, 0xfacc15, 0xffffff] : [0xec4899, 0xfbcfe8, 0xfde047];
+        for (let i = 0; i < 14; i++) {
+          const geo = new THREE.BoxGeometry(0.11, 0.11, 0.05);
+          const mat = new THREE.MeshStandardMaterial({
+            color: sparkPalette[i % sparkPalette.length],
+            roughness: 0.25,
+            metalness: 0.3,
+            transparent: true,
+            opacity: 1,
+          });
+          const sp = new THREE.Mesh(geo, mat);
+          sp.position.set(
+            deckOrigin.x + (Math.random() - 0.5) * 1.4,
+            deckOrigin.y + 0.12 + Math.random() * 0.25,
+            deckOrigin.z + (Math.random() - 0.5) * 1.0
+          );
+          scene.add(sp);
+          const angle = Math.random() * Math.PI * 2;
+          particlesRef.current.push({
+            mesh: sp,
+            vel: new THREE.Vector3(
+              Math.cos(angle) * (1.2 + Math.random() * 1.6),
+              3.5 + Math.random() * 2.8,
+              Math.sin(angle) * (1.2 + Math.random() * 1.6)
+            ),
+            rotVel: new THREE.Vector3(
+              (Math.random() - 0.5) * 12,
+              (Math.random() - 0.5) * 12,
+              (Math.random() - 0.5) * 12
+            ),
+            life: 0,
+            maxLife: 0.85,
+            gravity: 7.5,
+          });
+        }
+
+        // Build temporary 3D flying top card matching exact deck card geometry
+        const flyingCard = new THREE.Group();
+        const curLang = langRef.current;
+
+        const slabGeo = new THREE.BoxGeometry(3.4, 0.055, 2.0);
+        const slabMat = new THREE.MeshStandardMaterial({
+          color: isChance ? 0x14532d : 0xbe185d,
+          roughness: 0.36,
+          metalness: 0.1,
+        });
+        const slabMesh = new THREE.Mesh(slabGeo, slabMat);
+        slabMesh.castShadow = true;
+        flyingCard.add(slabMesh);
+
+        const backTex = createCardTopTexture(deckType, curLang);
+        const backPlaneGeo = new THREE.PlaneGeometry(3.38, 1.98);
+        const backPlaneMat = new THREE.MeshStandardMaterial({
+          map: backTex,
+          roughness: 0.32,
+          metalness: 0.14,
+        });
+        const backPlane = new THREE.Mesh(backPlaneGeo, backPlaneMat);
+        backPlane.rotation.x = -Math.PI / 2;
+        backPlane.position.y = 0.03;
+        flyingCard.add(backPlane);
+
+        const revealTex = createCardBackRevealTexture(deckType, curLang);
+        const revealPlaneGeo = new THREE.PlaneGeometry(3.38, 1.98);
+        const revealPlaneMat = new THREE.MeshStandardMaterial({
+          map: revealTex,
+          roughness: 0.28,
+          metalness: 0.16,
+          emissive: new THREE.Color(isChance ? 0x064e3b : 0x831843),
+          emissiveIntensity: 0.25,
+        });
+        const revealPlane = new THREE.Mesh(revealPlaneGeo, revealPlaneMat);
+        revealPlane.rotation.x = Math.PI / 2;
+        revealPlane.position.y = -0.03;
+        flyingCard.add(revealPlane);
+
+        flyingCard.position.copy(deckOrigin);
+        flyingCard.rotation.set(0, Math.PI / 4, 0);
+        scene.add(flyingCard);
+
+        let finished = false;
+        let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+        const DURATION = 660;
+        const targetPos = new THREE.Vector3(0, 7.6, 3.6);
+        const startPos = deckOrigin.clone();
+        const midPos = new THREE.Vector3(deckOrigin.x * 0.65, 3.2, deckOrigin.z * 0.65 + 0.8);
+
+        const cleanupAndDone = () => {
+          if (finished) return;
+          finished = true;
+          if (safetyTimer) clearTimeout(safetyTimer);
+          scene.remove(flyingCard);
+          slabGeo.dispose();
+          slabMat.dispose();
+          backPlaneGeo.dispose();
+          backTex.dispose();
+          backPlaneMat.dispose();
+          revealPlaneGeo.dispose();
+          revealTex.dispose();
+          revealPlaneMat.dispose();
+          if (topCardMesh) {
+            topCardMesh.visible = true;
+          }
+          if (onComplete) onComplete();
+        };
+
+        safetyTimer = setTimeout(cleanupAndDone, DURATION + 450);
+
+        const startTime = performance.now();
+        const stepCard = (now: number) => {
+          if (finished) return;
+          if (typeof document !== 'undefined' && document.hidden) {
+            cleanupAndDone();
+            return;
+          }
+          const t = Math.min(1, (now - startTime) / DURATION);
+
+          if (t < 0.28) {
+            // Phase 1: Peel & lift smoothly off the top of the deck
+            const u = t / 0.28;
+            const ease = 1 - Math.pow(1 - u, 2);
+            flyingCard.position.lerpVectors(startPos, midPos, ease);
+            flyingCard.rotation.y = (Math.PI / 4) * (1 - ease * 0.4);
+            flyingCard.rotation.x = -0.35 * ease;
+            const sc = 1 + 0.16 * ease;
+            flyingCard.scale.set(sc, sc, sc);
+          } else if (t < 0.84) {
+            // Phase 2: Glide to center spotlight & flip 180° around X toward camera
+            const u = (t - 0.28) / 0.56;
+            const ease = 1 - Math.pow(1 - u, 3);
+            flyingCard.position.lerpVectors(midPos, targetPos, ease);
+            flyingCard.position.y += Math.sin(u * Math.PI) * 1.1;
+            flyingCard.rotation.y = (Math.PI / 4) * 0.6 * (1 - ease);
+            flyingCard.rotation.x = -0.35 + (-2.19 + 0.35) * ease;
+            const sc = 1.16 + 0.56 * ease;
+            flyingCard.scale.set(sc, sc, sc);
+          } else {
+            // Phase 3: Hold upright facing camera & gentle spotlight pulse before CardModal takes over
+            const u = (t - 0.84) / 0.16;
+            flyingCard.position.copy(targetPos);
+            flyingCard.rotation.set(-2.19, 0, 0);
+            const sc = 1.72 + 0.1 * Math.sin(u * Math.PI);
+            flyingCard.scale.set(sc, sc, sc);
+            revealPlaneMat.emissiveIntensity = 0.25 + 0.3 * u;
+          }
+
+          if (t < 1) {
+            requestAnimationFrame(stepCard);
+          } else {
+            cleanupAndDone();
+          }
+        };
+
+        requestAnimationFrame(stepCard);
+      },
+
+      animatePoliceEscort(playerId: string, fromTile: number, onComplete?: () => void) {
+        const scene = sceneRef.current;
+        if (!scene) {
+          if (onComplete) onComplete();
+          return;
+        }
+        if (typeof document !== 'undefined' && document.hidden) {
+          setTimeout(() => onComplete?.(), 50);
+          return;
+        }
+
+        isMovingAnimRef.current = true;
+        const playerMesh = pawnMeshesRef.current[playerId];
+        const fromWorld = getTileWorldPosition(fromTile);
+        const startPos = playerMesh
+          ? playerMesh.position.clone()
+          : new THREE.Vector3(fromWorld.x, 0.28, fromWorld.z);
+        startPos.y = 0.28;
+
+        const jailWorld = getTileWorldPosition(10);
+        const jailDropPos = new THREE.Vector3(jailWorld.x + 0.18, 0.28, jailWorld.z - 0.18);
+
+        // If already next to Jail, sweep from the side curb
+        const effectiveStart =
+          startPos.distanceTo(jailDropPos) < 1.2
+            ? new THREE.Vector3(jailWorld.x + 6.0, 0.28, jailWorld.z - 1.2)
+            : startPos;
+
+        // Curve midpoint pushed clear of the central card decks & dice
+        const mid = effectiveStart.clone().add(jailDropPos).multiplyScalar(0.5);
+        const delta = jailDropPos.clone().sub(effectiveStart);
+        const perp = new THREE.Vector3(-delta.z, 0, delta.x).normalize();
+        if (mid.length() < 7.2) {
+          const optA = mid.clone().addScaledVector(perp, 6.2);
+          const optB = mid.clone().addScaledVector(perp, -6.2);
+          mid.copy(optA.length() >= optB.length() ? optA : optB);
+        }
+        mid.y = 0.28;
+
+        const curve = new THREE.QuadraticBezierCurve3(effectiveStart, mid, jailDropPos);
+        const tan0 = curve.getTangentAt(0).normalize();
+        const tan1 = curve.getTangentAt(1).normalize();
+
+        const police = buildPoliceCarMesh(langRef.current);
+        const approachOffset = new THREE.Vector3(-tan0.z, 0, tan0.x).normalize();
+        const policeEntryPos = effectiveStart
+          .clone()
+          .addScaledVector(tan0, 2.5)
+          .addScaledVector(approachOffset, 2.2);
+        const policeHitchPos = effectiveStart.clone().addScaledVector(tan0, 1.48);
+
+        police.group.position.copy(policeEntryPos);
+        police.group.rotation.y = Math.atan2(-tan0.z, tan0.x);
+        scene.add(police.group);
+
+        // Sleek glowing escort tow bar connecting Police rear bumper to Player front bumper
+        const towGeo = new THREE.BoxGeometry(0.055, 0.04, 1);
+        const towMat = new THREE.MeshStandardMaterial({
+          color: '#facc15',
+          emissive: '#f59e0b',
+          emissiveIntensity: 0.85,
+          metalness: 0.7,
+          roughness: 0.25,
+        });
+        const towBar = new THREE.Mesh(towGeo, towMat);
+        towBar.visible = false;
+        scene.add(towBar);
+
+        const carData = (playerMesh?.userData || {}) as {
+          carBody?: THREE.Group;
+          wheels?: THREE.Group[];
+        };
+
+        let finished = false;
+        let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+        const ARRIVE_DUR = 380;
+        const ESCORT_DUR = 1350;
+        const DROPOFF_DUR = 360;
+        const TOTAL_DUR = ARRIVE_DUR + ESCORT_DUR + DROPOFF_DUR;
+
+        let hitchBurstDone = false;
+        let jailBurstDone = false;
+        let prevU = 0;
+
+        soundEngine.playPoliceEscortSiren();
+        spawnCarRing(effectiveStart.x, effectiveStart.z, '#ef4444', 2.4);
+
+        const cleanupEscort = () => {
+          if (finished) return;
+          finished = true;
+          if (safetyTimer) clearTimeout(safetyTimer);
+          scene.remove(police.group);
+          scene.remove(towBar);
+          towGeo.dispose();
+          towMat.dispose();
+          police.dispose();
+
+          if (playerMesh) {
+            playerMesh.position.copy(jailDropPos);
+            playerMesh.rotation.y = getTileTravelRotation(10);
+            if (carData.carBody) {
+              carData.carBody.position.y = 0;
+              carData.carBody.rotation.set(0, 0, 0);
+            }
+          }
+          isMovingAnimRef.current = false;
+          if (onComplete) onComplete();
+        };
+
+        safetyTimer = setTimeout(cleanupEscort, TOTAL_DUR + 650);
+
+        const updateSirenLights = (elapsed: number) => {
+          const isRedPhase = Math.floor(elapsed / 95) % 2 === 0;
+          police.redLightMat.emissiveIntensity = isRedPhase ? 4.2 : 0.25;
+          police.blueLightMat.emissiveIntensity = isRedPhase ? 0.25 : 4.2;
+          police.redHalo.visible = isRedPhase;
+          police.blueHalo.visible = !isRedPhase;
+          police.sirenLight.color.setHex(isRedPhase ? 0xef4444 : 0x3b82f6);
+          police.sirenLight.intensity = 5.2;
+        };
+
+        const animStart = performance.now();
+        const stepEscort = (now: number) => {
+          if (finished) return;
+          if (typeof document !== 'undefined' && document.hidden) {
+            cleanupEscort();
+            return;
+          }
+
+          const elapsed = now - animStart;
+          updateSirenLights(elapsed);
+
+          if (elapsed < ARRIVE_DUR) {
+            // Phase 1: Police SUV pulls up fast with flashing lights to arrest position
+            const p = elapsed / ARRIVE_DUR;
+            const ease = 1 - Math.pow(1 - p, 2);
+            police.group.position.lerpVectors(policeEntryPos, policeHitchPos, ease);
+            const lookTan = policeHitchPos.clone().sub(policeEntryPos);
+            const desiredRot = Math.atan2(-tan0.z, tan0.x);
+            const entryRot = lookTan.lengthSq() > 0.001 ? Math.atan2(-lookTan.z, lookTan.x) : desiredRot;
+            const rotDiff = ((desiredRot - entryRot + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+            police.group.rotation.y = entryRot + rotDiff * ease;
+            police.wheels.forEach((w) => {
+              w.rotation.z -= 0.24;
+            });
+            if (p > 0.85 && !hitchBurstDone) {
+              hitchBurstDone = true;
+              spawnCarRing(effectiveStart.x, effectiveStart.z, '#3b82f6', 2.5);
+              if (playerMesh) {
+                playerMesh.rotation.y = desiredRot;
+              }
+            }
+            requestAnimationFrame(stepEscort);
+          } else if (elapsed < ARRIVE_DUR + ESCORT_DUR) {
+            // Phase 2: Convoy Drive — Police SUV leads & hauls Player Car straight to Jail
+            const tau = (elapsed - ARRIVE_DUR) / ESCORT_DUR;
+            const u = 0.4 * tau + 0.6 * ((1 - Math.cos(tau * Math.PI)) / 2);
+            const pPt = curve.getPointAt(u);
+            const tan = curve.getTangentAt(u).normalize();
+            const heading = Math.atan2(-tan.z, tan.x);
+
+            const leadPos = pPt.clone().addScaledVector(tan, 1.48);
+            police.group.position.copy(leadPos);
+            police.group.rotation.y = heading;
+            police.carBody.position.y = Math.abs(Math.sin(u * Math.PI * 12)) * 0.014;
+
+            if (playerMesh) {
+              playerMesh.position.copy(pPt);
+              playerMesh.rotation.y = heading;
+              if (carData.carBody) {
+                carData.carBody.position.y = Math.abs(Math.sin(u * Math.PI * 12 + 0.5)) * 0.012;
+              }
+            }
+
+            // Hitch tow bar strictly connecting Police rear bumper to Player front bumper
+            const pRear = leadPos.clone().addScaledVector(tan, -0.64);
+            const cFront = pPt.clone().addScaledVector(tan, 0.50);
+            pRear.y = 0.26;
+            cFront.y = 0.26;
+            const span = pRear.distanceTo(cFront);
+            towBar.visible = true;
+            towBar.position.lerpVectors(pRear, cFront, 0.5);
+            towBar.scale.set(1, 1, Math.max(0.1, span));
+            towBar.lookAt(pRear);
+
+            const du = Math.max(0, u - prevU);
+            prevU = u;
+            const wheelSpin = du * 28;
+            police.wheels.forEach((w) => {
+              w.rotation.z -= wheelSpin;
+            });
+            if (carData.wheels) {
+              carData.wheels.forEach((w) => {
+                w.rotation.z -= wheelSpin;
+              });
+            }
+
+            if (Math.random() < 0.28) {
+              spawnExhaustPuff(leadPos.x, leadPos.z, heading, '#cbd5e1', 1);
+            }
+            requestAnimationFrame(stepEscort);
+          } else if (elapsed < TOTAL_DUR) {
+            // Phase 3: Lock-up inside Jail Tile 10 + Police SUV departs cleanly
+            if (!jailBurstDone) {
+              jailBurstDone = true;
+              towBar.visible = false;
+              spawnTileBurst(10, 'jail');
+              spawnCarRing(jailDropPos.x, jailDropPos.z, '#ef4444', 3.0);
+              spawnCarRing(jailDropPos.x, jailDropPos.z, '#3b82f6', 2.4);
+            }
+            const dp = (elapsed - ARRIVE_DUR - ESCORT_DUR) / DROPOFF_DUR;
+            const ease = dp * dp;
+            const departFrom = jailDropPos.clone().addScaledVector(tan1, 1.48);
+            const departTo = jailDropPos.clone().addScaledVector(tan1, 3.9);
+            police.group.position.lerpVectors(departFrom, departTo, ease);
+            const s = 1.26 * (1 - dp * 0.96);
+            police.group.scale.set(s, s, s);
+            police.wheels.forEach((w) => {
+              w.rotation.z -= 0.2;
+            });
+            requestAnimationFrame(stepEscort);
+          } else {
+            cleanupEscort();
+          }
+        };
+
+        requestAnimationFrame(stepEscort);
+      },
     }));
 
     // Initialize 3D WebGL Scene
@@ -2045,9 +2792,10 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
 
         for (let i = 0; i < count; i++) {
           const isTop = i === count - 1;
+          const hasTopGraphic = i >= count - 2;
           const card = new THREE.Mesh(
             new THREE.BoxGeometry(3.4, 0.048, 2.0),
-            isTop
+            hasTopGraphic
               ? [sideCardMat, sideCardMat, topCardMat, sideCardMat, sideCardMat, sideCardMat]
               : sideCardMat
           );
@@ -2055,6 +2803,13 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           card.rotation.y = (Math.random() - 0.5) * 0.04;
           card.castShadow = true;
           card.receiveShadow = true;
+          if (isTop) {
+            if (kind === 'CHANCE') {
+              topCardMeshesRef.current.chance = card;
+            } else {
+              topCardMeshesRef.current.chest = card;
+            }
+          }
           group.add(card);
         }
         group.position.copy(pos);

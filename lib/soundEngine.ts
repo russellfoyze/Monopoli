@@ -584,6 +584,32 @@ export class SoundEngine {
     } catch {}
   }
 
+  public playPoliceEscortSiren() {
+    if (!this.enabled || typeof window === 'undefined') return;
+    this.initCtx();
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(640, now);
+      osc.frequency.linearRampToValueAtTime(1180, now + 0.24);
+      osc.frequency.linearRampToValueAtTime(640, now + 0.48);
+      osc.frequency.linearRampToValueAtTime(1180, now + 0.72);
+      osc.frequency.linearRampToValueAtTime(640, now + 0.96);
+      osc.frequency.linearRampToValueAtTime(1180, now + 1.2);
+      osc.frequency.linearRampToValueAtTime(620, now + 1.46);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.setValueAtTime(0.11, now + 1.25);
+      gain.gain.exponentialRampToValueAtTime(0.002, now + 1.54);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 1.56);
+    } catch {}
+  }
+
   private playSynthByKind(sfx: SfxKind) {
     if (sfx === 'boom') this.playVineBoom();
     else if (sfx === 'trombone') this.playSadTrombone();

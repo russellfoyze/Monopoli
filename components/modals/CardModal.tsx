@@ -21,9 +21,9 @@ export default function CardModal({ isOpen, card, deckType, onConfirm, lang = 'b
     : lang === 'en' ? 'COMMUNITY CHEST' : 'ভাগ্য পরীক্ষা';
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#041007]/80 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#041007]/60 backdrop-blur-[2px] p-4">
       <div
-        className={`w-full max-w-sm p-2 rounded-2xl border shadow-2xl animate-pop ${
+        className={`w-full max-w-sm p-2 rounded-2xl border shadow-2xl animate-card-reveal ${
           isChance
             ? 'bg-gradient-to-br from-emerald-800 to-emerald-950 border-amber-300/40 text-white'
             : 'bg-gradient-to-br from-pink-700 to-rose-950 border-pink-300/40 text-white'

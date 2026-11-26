@@ -934,22 +934,33 @@ export default function GameClient() {
           checkBotActionPhase(playerId);
         }
       } else if (tile.type === 'GOTOJAIL') {
-        soundEngine.playViral('jail');
-        canvasRef.current?.triggerTileEffect(10, 'jail');
-        triggerPlayerBubble(playerId, '🚨 ইশ, জেলে গেলাম!', 'sfx');
-        addLog(`🚨 আরে! ${actualPlayer.name} সোজা জেলে চলে গেলেন!`);
-        const next: GameState = {
-          ...curState,
-          players: curState.players.map((p) =>
-            p.id === playerId
-              ? { ...p, position: 10, inJail: true, jailTurns: 0 }
-              : p
-          ),
-          turnPhase: 'ACTION_DONE',
-          doublesStreak: 0,
+        triggerPlayerBubble(playerId, '🚓 পুলিশ ধরেছে! জেলে নিচ্ছে!', 'sfx');
+        broadcastToPeers({ type: 'ANIM_JAIL', playerId, fromTile: targetPos });
+        setAnimLock(true);
+        const finishGotoJail = () => {
+          setAnimLock(false);
+          soundEngine.playViral('jail');
+          canvasRef.current?.triggerTileEffect(10, 'jail');
+          addLog(`🚨 আরে! ${actualPlayer.name} সোজা জেলে চলে গেলেন!`);
+          const latest = stateRef.current;
+          const next: GameState = {
+            ...latest,
+            players: latest.players.map((p) =>
+              p.id === playerId
+                ? { ...p, position: 10, inJail: true, jailTurns: 0 }
+                : p
+            ),
+            turnPhase: 'ACTION_DONE',
+            doublesStreak: 0,
+          };
+          syncAuthoritativeState(next);
+          checkBotActionPhase(playerId);
         };
-        syncAuthoritativeState(next);
-        checkBotActionPhase(playerId);
+        if (canvasRef.current) {
+          canvasRef.current.animatePoliceEscort(playerId, targetPos, finishGotoJail);
+        } else {
+          finishGotoJail();
+        }
       } else if (tile.type === 'CHANCE' || tile.type === 'CHEST') {
         const intermediate: GameState = {
           ...curState,
@@ -1050,10 +1061,36 @@ export default function GameClient() {
       soundEngine.playCard();
       const deck = deckType === 'CHANCE' ? CHANCE_CARDS : CHEST_CARDS;
       const card = deck[Math.floor(Math.random() * deck.length)];
-      addLog(`🃏 ${curPlayer.name} (${deckType === 'CHANCE' ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা'}): ${card.text}`);
 
       const applyCardEffects = () => {
         const curState = stateRef.current;
+        if (card.action === 'JAIL') {
+          triggerPlayerBubble(playerId, '🚓 পুলিশ ধরেছে! জেলে যাচ্ছি!', 'sfx');
+          broadcastToPeers({ type: 'ANIM_JAIL', playerId, fromTile: currentPos });
+          setAnimLock(true);
+          const finishJailCard = () => {
+            setAnimLock(false);
+            soundEngine.playViral('jail');
+            canvasRef.current?.triggerTileEffect(10, 'jail');
+            const latest = stateRef.current;
+            const res = applyCardActionToState(latest, playerId, card, rolledDouble);
+            if (res.logMessage) addLog(res.logMessage);
+            const resolvedState = resolveSideBotDebts(res.nextState, playerId, null);
+            syncAuthoritativeState(resolvedState);
+            if (resolvedState.players.filter((p) => !p.bankrupt).length <= 1) {
+              soundEngine.playViral('jackpot');
+              return;
+            }
+            checkBotActionPhase(playerId);
+          };
+          if (canvasRef.current) {
+            canvasRef.current.animatePoliceEscort(playerId, currentPos, finishJailCard);
+          } else {
+            finishJailCard();
+          }
+          return;
+        }
+
         const result = applyCardActionToState(curState, playerId, card, rolledDouble);
         if (result.logMessage) addLog(result.logMessage);
 
@@ -1074,7 +1111,6 @@ export default function GameClient() {
 
         if (card.action === 'CASH' && (card.amount || 0) > 0) soundEngine.playCash();
         else if (card.action === 'CASH' && (card.amount || 0) < 0) soundEngine.playViral('tax');
-        else if (card.action === 'JAIL') soundEngine.playViral('jail');
         else if (card.action === 'JAIL_CARD' || card.action === 'COLLECT_ALL') soundEngine.playCash();
 
         const collectorCreditor = card.action === 'COLLECT_ALL' ? playerId : null;
@@ -1094,15 +1130,28 @@ export default function GameClient() {
         checkBotActionPhase(playerId);
       };
 
-      if (curPlayer.isBot) {
-        setTimeout(applyCardEffects, 750);
+      broadcastToPeers({ type: 'ANIM_CARD', deckType });
+      setAnimLock(true);
+
+      const finishCardReveal = () => {
+        setAnimLock(false);
+        addLog(`🃏 ${curPlayer.name} (${deckType === 'CHANCE' ? 'সুযোগ গ্রহণ' : 'ভাগ্য পরীক্ষা'}): ${card.text}`);
+        if (curPlayer.isBot) {
+          applyCardEffects();
+        } else {
+          setActiveCard({ card, deck: deckType });
+          pendingCardRef.current = applyCardEffects;
+        }
+      };
+
+      if (canvasRef.current) {
+        canvasRef.current.animateCardDraw(deckType, finishCardReveal);
       } else {
-        setActiveCard({ card, deck: deckType });
-        pendingCardRef.current = applyCardEffects;
+        setTimeout(finishCardReveal, 680);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [addLog, syncAuthoritativeState, resolveLanding, resolveSideBotDebts, checkBotActionPhase, setAnimLock]
+    [addLog, broadcastToPeers, syncAuthoritativeState, resolveLanding, resolveSideBotDebts, checkBotActionPhase, setAnimLock]
   );
 
   // Roll Dice Action
@@ -1206,20 +1255,39 @@ export default function GameClient() {
       if (isDouble) {
         nextStreak++;
         if (nextStreak >= 3) {
-          setAnimLock(false);
-          soundEngine.playViral('jail');
-          addLog(`🚨 পরপর ৩ বার ডাবল! ${latestPlayer.name} সোজা জেলে চলে গেলেন!`);
-          const next: GameState = {
-            ...curState,
-            dice: [d1, d2],
-            players: curState.players.map((p) =>
-              p.id === latestPlayer.id ? { ...p, position: 10, inJail: true, jailTurns: 0 } : p
-            ),
-            turnPhase: 'ACTION_DONE',
-            doublesStreak: 0,
+          triggerPlayerBubble(latestPlayer.id, '🚓 পরপর ৩ ডাবল! পুলিশ ধরছে!', 'sfx');
+          broadcastToPeers({
+            type: 'ANIM_JAIL',
+            playerId: latestPlayer.id,
+            fromTile: latestPlayer.position,
+          });
+          const finishTriplesJail = () => {
+            setAnimLock(false);
+            soundEngine.playViral('jail');
+            canvasRef.current?.triggerTileEffect(10, 'jail');
+            addLog(`🚨 পরপর ৩ বার ডাবল! ${latestPlayer.name} সোজা জেলে চলে গেলেন!`);
+            const latest = stateRef.current;
+            const next: GameState = {
+              ...latest,
+              dice: [d1, d2],
+              players: latest.players.map((p) =>
+                p.id === latestPlayer.id ? { ...p, position: 10, inJail: true, jailTurns: 0 } : p
+              ),
+              turnPhase: 'ACTION_DONE',
+              doublesStreak: 0,
+            };
+            syncAuthoritativeState(next);
+            checkBotActionPhase(latestPlayer.id);
           };
-          syncAuthoritativeState(next);
-          checkBotActionPhase(latestPlayer.id);
+          if (canvasRef.current) {
+            canvasRef.current.animatePoliceEscort(
+              latestPlayer.id,
+              latestPlayer.position,
+              finishTriplesJail
+            );
+          } else {
+            finishTriplesJail();
+          }
           return;
         }
       } else {
@@ -1878,6 +1946,16 @@ export default function GameClient() {
     } else if (msg.type === 'ANIM_ROLL' && !isHostRef.current) {
       setHasRolled(true);
       canvasRef.current?.rollDice(msg.d1, msg.d2);
+    } else if (msg.type === 'ANIM_CARD' && !isHostRef.current) {
+      soundEngine.playCard();
+      if (msg.deckType === 'CHANCE' || msg.deckType === 'CHEST') {
+        canvasRef.current?.animateCardDraw(msg.deckType);
+      }
+    } else if (msg.type === 'ANIM_JAIL' && !isHostRef.current) {
+      if (msg.playerId && typeof msg.fromTile === 'number') {
+        soundEngine.playPoliceEscortSiren();
+        canvasRef.current?.animatePoliceEscort(msg.playerId, msg.fromTile);
+      }
     } else if (msg.type === 'TRADE_PROMPT' && !isHostRef.current) {
       if (msg.trade?.toId === localPlayerIdRef.current) {
         setIncomingTrade(msg.trade);
