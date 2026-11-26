@@ -198,6 +198,261 @@ body {
   animation: diceShake 0.16s infinite;
 }
 
+/* Luxury Emerald, Walnut Wood & Brushed Gold Trim Surfaces */
+.lux-emerald-card {
+  background: linear-gradient(165deg, rgba(13, 46, 27, 0.95) 0%, rgba(6, 21, 12, 0.98) 100%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  border-radius: 15px;
+  box-shadow:
+    0 12px 26px -6px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(167, 243, 208, 0.14);
+}
+
+.gold-frame-emerald {
+  border: 2px solid transparent;
+  border-radius: 15px;
+  background:
+    linear-gradient(165deg, rgba(16, 56, 33, 0.97) 0%, rgba(6, 23, 13, 0.99) 100%) padding-box,
+    linear-gradient(135deg, #fef08a 0%, #eab308 32%, #9a3412 66%, #fde047 100%) border-box;
+  box-shadow:
+    0 10px 26px -4px rgba(0, 0, 0, 0.7),
+    0 0 18px rgba(250, 204, 21, 0.22),
+    inset 0 1px 0 rgba(254, 240, 138, 0.25);
+}
+
+.gold-frame-walnut {
+  border: 2px solid transparent;
+  border-radius: 15px;
+  background:
+    repeating-linear-gradient(
+      2deg,
+      rgba(255, 220, 175, 0.03) 0px,
+      rgba(255, 220, 175, 0.03) 2px,
+      transparent 2px,
+      transparent 6px
+    ) padding-box,
+    linear-gradient(165deg, #56301a 0%, #361b0c 52%, #241007 100%) padding-box,
+    linear-gradient(135deg, #fef08a 0%, #eab308 32%, #92400e 66%, #fde047 100%) border-box;
+  box-shadow:
+    0 12px 28px -4px rgba(0, 0, 0, 0.72),
+    0 0 20px rgba(250, 204, 21, 0.24),
+    inset 0 1px 0 rgba(254, 240, 138, 0.22);
+}
+
+.monopoly-gold-plaque {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 48%, #ca8a04 100%);
+  color: #6b1d12;
+  border: 1px solid rgba(254, 249, 195, 0.75);
+  box-shadow:
+    0 3px 10px rgba(250, 204, 21, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -2px 0 rgba(120, 53, 15, 0.45);
+}
+
+/* Tactile Glossy 3D Pill Buttons */
+.tactile-emerald,
+.tactile-blue,
+.tactile-jade,
+.tactile-purple,
+.tactile-crimson,
+.tactile-maroon,
+.tactile-gold {
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.tactile-emerald {
+  background: linear-gradient(180deg, #1d643b 0%, #103e23 100%);
+  border: 1px solid rgba(110, 231, 183, 0.3);
+  box-shadow:
+    0 4px 10px -2px rgba(0, 0, 0, 0.5),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.38);
+}
+
+.tactile-jade {
+  background: linear-gradient(180deg, #217646 0%, #124829 100%);
+  border: 1px solid rgba(134, 239, 172, 0.35);
+  box-shadow:
+    0 4px 10px -2px rgba(0, 0, 0, 0.5),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.36);
+}
+
+.tactile-blue {
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  border: 1px solid rgba(147, 197, 253, 0.5);
+  box-shadow:
+    0 4px 12px -2px rgba(29, 78, 216, 0.55),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -3px 0 rgba(15, 23, 42, 0.38);
+}
+
+.tactile-purple {
+  background: linear-gradient(180deg, #9333ea 0%, #6b21a8 100%);
+  border: 1px solid rgba(216, 180, 254, 0.45);
+  box-shadow:
+    0 4px 12px -2px rgba(107, 33, 168, 0.55),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.38);
+}
+
+.tactile-crimson {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 62%, #991b1b 100%);
+  border: 1.5px solid rgba(254, 240, 138, 0.65);
+  box-shadow:
+    0 5px 16px -2px rgba(185, 28, 28, 0.62),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -3px 0 rgba(69, 10, 10, 0.55);
+}
+
+.tactile-maroon {
+  background: linear-gradient(180deg, #5e202c 0%, #381018 100%);
+  border: 1px solid rgba(251, 113, 133, 0.34);
+  box-shadow:
+    0 4px 10px -2px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.48);
+}
+
+.tactile-gold {
+  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
+  border: 1px solid rgba(254, 249, 195, 0.7);
+  box-shadow:
+    0 4px 12px -2px rgba(234, 179, 8, 0.45),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -3px 0 rgba(120, 53, 15, 0.42);
+}
+
+.tactile-emerald:hover:not(:disabled),
+.tactile-jade:hover:not(:disabled),
+.tactile-blue:hover:not(:disabled),
+.tactile-purple:hover:not(:disabled),
+.tactile-crimson:hover:not(:disabled),
+.tactile-maroon:hover:not(:disabled),
+.tactile-gold:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.tactile-emerald:active:not(:disabled),
+.tactile-jade:active:not(:disabled),
+.tactile-blue:active:not(:disabled),
+.tactile-purple:active:not(:disabled),
+.tactile-crimson:active:not(:disabled),
+.tactile-maroon:active:not(:disabled),
+.tactile-gold:active:not(:disabled) {
+  transform: translateY(1.5px) scale(0.985);
+}
+
+/* Current Player Spotlight & Sparkling Gold Animations */
+@keyframes activeCardGlow {
+  0%, 100% {
+    box-shadow:
+      0 8px 22px -4px rgba(0, 0, 0, 0.72),
+      0 0 16px rgba(250, 204, 21, 0.34),
+      inset 0 1px 0 rgba(254, 240, 138, 0.38);
+  }
+  50% {
+    box-shadow:
+      0 10px 26px -4px rgba(0, 0, 0, 0.75),
+      0 0 28px rgba(251, 191, 36, 0.7),
+      inset 0 1px 0 rgba(254, 249, 195, 0.6);
+  }
+}
+
+@keyframes goldSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.75;
+  }
+  45% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes sparkleTwinkle {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.65) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.25) rotate(32deg);
+  }
+}
+
+@keyframes chevronFlow {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translateX(-2px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(4px);
+  }
+}
+
+@keyframes sonarWave {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes playingNowPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.55);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 16px rgba(244, 114, 182, 0.85);
+  }
+}
+
+.active-player-card {
+  border: 2px solid transparent;
+  border-radius: 15px;
+  background:
+    radial-gradient(circle at 22% 50%, rgba(250, 204, 21, 0.18), transparent 58%) padding-box,
+    linear-gradient(165deg, rgba(22, 66, 36, 0.98) 0%, rgba(12, 34, 18, 0.99) 100%) padding-box,
+    linear-gradient(135deg, #fef08a 0%, #f59e0b 32%, #b45309 64%, #fde047 100%) border-box;
+  animation: activeCardGlow 2.1s ease-in-out infinite;
+}
+
+.active-gold-sweep {
+  animation: goldSweep 2.6s ease-in-out infinite;
+}
+
+.sparkle-twinkle {
+  animation: sparkleTwinkle 1.6s ease-in-out infinite;
+}
+
+.chevron-flow {
+  animation: chevronFlow 1.2s ease-in-out infinite;
+}
+
+.sonar-wave {
+  animation: sonarWave 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.playing-now-pill {
+  animation: playingNowPulse 1.7s ease-in-out infinite;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

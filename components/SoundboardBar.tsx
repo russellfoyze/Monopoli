@@ -106,12 +106,12 @@ export default function SoundboardBar({
           type="button"
           onClick={() => setOpen((prev) => !prev)}
           title={lang === 'en' ? 'Fun Sounds & Dialogues' : 'মজার সাউন্ড ও ডায়লগ'}
-          className={`retro-btn px-2 sm:px-2.5 py-1.5 text-xs font-black flex items-center justify-center gap-1 whitespace-nowrap ${
+          className={`px-2 sm:px-2.5 py-2 text-xs font-black rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap ${
             fullWidth ? 'w-full' : ''
           } ${
             open
-              ? 'bg-[#facc15] text-[#051c0c]'
-              : 'bg-[#173d24] hover:bg-[#1f5230] text-[#fde047]'
+              ? 'tactile-gold text-[#051c0c]'
+              : 'tactile-jade text-white'
           }`}
         >
           <span>😂</span>
