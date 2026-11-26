@@ -377,12 +377,29 @@ export function applyBankruptcyToState(
     return p;
   });
 
+  let auction = state.auction;
+  if (auction && auction.leaderId === playerId) {
+    const tile = BOARD_TILES[auction.tileId];
+    auction = {
+      ...auction,
+      leaderId: null,
+      bid: Math.max(10, tile?.price ? Math.floor(tile.price / 2) : 10),
+    };
+  }
+
+  let pendingTrade = state.pendingTrade;
+  if (pendingTrade && (pendingTrade.fromId === playerId || pendingTrade.toId === playerId)) {
+    pendingTrade = null;
+  }
+
   return {
     ...state,
     players: updatedPlayers,
     propertyOwners: newOwners,
     houses: newHouses,
     mortgaged: newMortgaged,
+    auction,
+    pendingTrade,
   };
 }
 

@@ -10,6 +10,7 @@ import AuctionModal from './modals/AuctionModal';
 import PropertiesModal from './modals/PropertiesModal';
 import TradeModal from './modals/TradeModal';
 import VictoryModal from './modals/VictoryModal';
+import BankruptModal from './modals/BankruptModal';
 import {
   BOARD_TILES,
   CHANCE_CARDS,
@@ -186,6 +187,7 @@ export default function GameClient() {
   const [tradeTargetId, setTradeTargetId] = useState<string | null>(null);
   const [tradeReqTileId, setTradeReqTileId] = useState<number | null>(null);
   const [incomingTrade, setIncomingTrade] = useState<TradeOffer | null>(null);
+  const [isBankruptModalOpen, setIsBankruptModalOpen] = useState<boolean>(false);
 
   // Viral Meme Dialogue Popup
   const [memeInfo, setMemeInfo] = useState<{ tag: string; text: string; visible: boolean } | null>(null);
@@ -276,7 +278,7 @@ export default function GameClient() {
   // 3D Canvas Ref
   const canvasRef = useRef<BoardCanvas3DHandle | null>(null);
 
-  // PeerJS & BroadcastChannel References
+  // PeerJS, BroadcastChannel & Cloud MQTT References
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const peerRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -284,6 +286,8 @@ export default function GameClient() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const guestConnsRef = useRef<any[]>([]);
   const bcRef = useRef<BroadcastChannel | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const mqttClientRef = useRef<any>(null);
   const guestSyncedRef = useRef<boolean>(false);
   const profileRef = useRef<{ name: string; token: PlayerTokenType }>({
     name: 'কোটিপতি বস',
@@ -521,13 +525,27 @@ export default function GameClient() {
     return () => timers.forEach(clearTimeout);
   }, [victoryWinnerId]);
 
-  // PeerJS + BroadcastChannel + HTTP Relay Broadcast Helper
+  // Triple-Redundant Broadcast Helper: Cloud MQTT + PeerJS WebRTC + BroadcastChannel + HTTP Relay
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const broadcastToPeers = useCallback((msg: any) => {
     const withMid = msg && typeof msg === 'object' && !msg.mid
       ? { ...msg, mid: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}` }
       : msg;
 
+    // 1. Instant Cloud MQTT Relay (bypasses NAT & mobile CGNAT)
+    if (mqttClientRef.current && mqttClientRef.current.connected) {
+      try {
+        const topic = `bn_mono_room_${roomCodeRef.current}`;
+        const mqttMsg = {
+          ...withMid,
+          senderId: localPlayerIdRef.current,
+          __fromHost: isHostRef.current,
+        };
+        mqttClientRef.current.publish(topic, JSON.stringify(mqttMsg));
+      } catch {}
+    }
+
+    // 2. Direct WebRTC P2P DataChannels
     if (isHostRef.current) {
       guestConnsRef.current.forEach((conn) => {
         if (conn && conn.open) {
@@ -536,9 +554,11 @@ export default function GameClient() {
           } catch {}
         }
       });
+      // 3. Local same-tab/window BroadcastChannel
       try {
         bcRef.current?.postMessage({ ...withMid, __fromHost: true });
       } catch {}
+      // 4. HTTP Relay fallback
       postRoomRelay({
         room: roomCodeRef.current,
         kind: 'HOST_EVENT',
@@ -577,6 +597,21 @@ export default function GameClient() {
         logs: logsRef.current.slice(0, 25),
         syncVer: nextVer,
       };
+
+      // 1. Broadcast Authoritative State via Cloud MQTT
+      if (mqttClientRef.current && mqttClientRef.current.connected) {
+        try {
+          const topic = `bn_mono_room_${roomCodeRef.current}`;
+          const mqttPayload = {
+            ...payload,
+            senderId: localPlayerIdRef.current,
+            __fromHost: true,
+          };
+          mqttClientRef.current.publish(topic, JSON.stringify(mqttPayload));
+        } catch {}
+      }
+
+      // 2. Broadcast via WebRTC DataChannels
       guestConnsRef.current.forEach((conn) => {
         if (!conn) return;
         if (conn.open) {
@@ -596,9 +631,11 @@ export default function GameClient() {
           });
         }
       });
+      // 3. BroadcastChannel
       try {
         bcRef.current?.postMessage({ ...payload, __fromHost: true });
       } catch {}
+      // 4. HTTP Relay
       postRoomRelay({
         room: roomCodeRef.current,
         kind: 'HOST_SYNC',
@@ -1864,7 +1901,14 @@ export default function GameClient() {
     let joinAckTimer: NodeJS.Timeout | null = null;
 
     const urlParams = new URLSearchParams(window.location.search);
-    const joinCode = urlParams.get('room')?.trim() || '';
+    const joinCode = (
+      urlParams.get('room') ||
+      urlParams.get('rc') ||
+      urlParams.get('code') ||
+      urlParams.get('r') ||
+      urlParams.get('roomId') ||
+      ''
+    ).trim();
 
     let code = '';
     let host = true;
@@ -2157,6 +2201,84 @@ export default function GameClient() {
       sdpSemantics: 'unified-plan' as const,
     };
 
+    // Realtime Cloud MQTT Relay (Ultra-low latency, instant NAT/CGNAT bypass across mobile & desktop)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let mqttClient: any = null;
+    let guestMqttJoinTimer: NodeJS.Timeout | null = null;
+    const roomTopic = `bn_mono_room_${code}`;
+
+    import('mqtt')
+      .then((mqttModule) => {
+        if (unmounted) return;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const connect = mqttModule.connect || (mqttModule as any).default?.connect;
+        if (!connect) return;
+
+        const client = connect('wss://broker.emqx.io:8084/mqtt', {
+          keepalive: 30,
+          reconnectPeriod: 2500,
+          connectTimeout: 7000,
+          clientId: `bn_mono_${myId}_${Math.random().toString(36).slice(2, 7)}`,
+          clean: true,
+        });
+        mqttClient = client;
+        mqttClientRef.current = client;
+
+        client.on('connect', () => {
+          if (unmounted) return;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          client.subscribe(roomTopic, { qos: 0 }, (err: any) => {
+            if (err || unmounted) return;
+            if (host) {
+              const initPayload = {
+                type: 'STATE_SYNC',
+                state: stateRef.current,
+                logs: logsRef.current.slice(0, 25),
+                syncVer: syncVerRef.current,
+                senderId: myId,
+                __fromHost: true,
+              };
+              client.publish(roomTopic, JSON.stringify(initPayload));
+            } else {
+              const prof = profileRef.current;
+              const joinMsg = {
+                type: 'JOIN',
+                id: myId,
+                name: prof.name.trim() || 'বন্ধু খেলোয়াড়',
+                token: prof.token || 'car',
+                senderId: myId,
+                __fromHost: false,
+              };
+              client.publish(roomTopic, JSON.stringify(joinMsg));
+
+              if (guestMqttJoinTimer) clearInterval(guestMqttJoinTimer);
+              let tries = 0;
+              guestMqttJoinTimer = setInterval(() => {
+                if (unmounted || guestSyncedRef.current || tries >= 8) {
+                  if (guestMqttJoinTimer) clearInterval(guestMqttJoinTimer);
+                  guestMqttJoinTimer = null;
+                  return;
+                }
+                tries++;
+                client.publish(roomTopic, JSON.stringify(joinMsg));
+              }, 1800);
+            }
+          });
+        });
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        client.on('message', (_top: string, rawPayload: any) => {
+          if (unmounted) return;
+          try {
+            const parsed = JSON.parse(rawPayload.toString());
+            if (!parsed || typeof parsed !== 'object') return;
+            if (parsed.senderId === myId) return;
+            handlePeerDataRef.current(parsed);
+          } catch {}
+        });
+      })
+      .catch(() => {});
+
     import('peerjs').then(({ default: Peer }) => {
       if (unmounted) return;
       let hostAttempt = 0;
@@ -2406,6 +2528,11 @@ export default function GameClient() {
       }
       if (hostRelayTimer) clearInterval(hostRelayTimer);
       if (guestRelayTimer) clearInterval(guestRelayTimer);
+      if (guestMqttJoinTimer) clearInterval(guestMqttJoinTimer);
+      try {
+        mqttClient?.end?.(true);
+      } catch {}
+      mqttClientRef.current = null;
       if (auctionTimerRef.current) clearInterval(auctionTimerRef.current);
       if (memeTimerRef.current) clearTimeout(memeTimerRef.current);
       cleanupPeerOnly();
@@ -2447,20 +2574,32 @@ export default function GameClient() {
     let targetCode = rawInput.trim();
     if (!targetCode) return;
     try {
-      if (targetCode.includes('room=')) {
+      if (targetCode.includes('http') || targetCode.includes('/') || targetCode.includes('?')) {
         const parsed = new URL(
           targetCode.startsWith('http')
             ? targetCode
             : `https://dummy.local/${targetCode.replace(/^\/+/, '')}`
         );
-        const r = parsed.searchParams.get('room');
-        if (r) targetCode = r.trim();
+        const r =
+          parsed.searchParams.get('room') ||
+          parsed.searchParams.get('rc') ||
+          parsed.searchParams.get('code') ||
+          parsed.searchParams.get('r') ||
+          parsed.searchParams.get('roomId');
+        if (r) {
+          targetCode = r.trim();
+        } else {
+          const pathPart = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+          if (pathPart && pathPart.length >= 3) {
+            targetCode = pathPart;
+          }
+        }
       }
     } catch {}
     targetCode = targetCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     if (!targetCode) return;
     try {
-      const u = new URL(window.location.href);
+      const u = new URL(window.location.origin + window.location.pathname);
       u.searchParams.set('room', targetCode);
       window.location.href = u.toString();
     } catch {
@@ -2470,8 +2609,10 @@ export default function GameClient() {
 
   const handleCreateNewRoom = () => {
     try {
-      const u = new URL(window.location.href);
+      const u = new URL(window.location.origin + window.location.pathname);
       u.searchParams.delete('room');
+      u.searchParams.delete('rc');
+      u.searchParams.delete('code');
       window.location.href = u.toString();
     } catch {
       window.location.href = window.location.pathname;
@@ -2545,29 +2686,57 @@ export default function GameClient() {
     };
     syncAuthoritativeState(next);
     soundEngine.playViral('start');
-    addLog('🎲 খেলা শুরু! বোর্ডের যেকোনো ঘরে ক্লিক করে জমির দলিল দেখতে পারবেন।');
+    addLog(lang === 'en' ? '🎲 Game started! Click on any board property to inspect deeds.' : '🎲 খেলা শুরু! বোর্ডের যেকোনো ঘরে ক্লিক করে জমির দলিল দেখতে পারবেন।');
   };
 
-  const copyRoomInviteLink = () => {
+  const copyRoomInviteLink = async () => {
     let link = `Room Code: ${roomCode}`;
     try {
       if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-        const u = new URL(window.location.href);
+        const u = new URL(window.location.origin + window.location.pathname);
         u.searchParams.set('room', roomCode);
         link = u.toString();
       }
     } catch {}
 
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(link).then(() => {
-        setInviteCopied(true);
-        setTimeout(() => setInviteCopied(false), 2000);
-        addLog('🔗 রুম আমন্ত্রণ লিংক ক্লিপবোর্ডে কপি হয়েছে!');
-      }).catch(() => {
-        addLog(`🔗 রুম কোড: ${roomCode}`);
-      });
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(link);
+        copied = true;
+      }
+    } catch {}
+
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = link;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {}
+    }
+
+    if (copied) {
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 2200);
+      addLog(lang === 'en' ? '🔗 Room invite link copied to clipboard!' : '🔗 রুম আমন্ত্রণ লিংক ক্লিপবোর্ডে কপি হয়েছে!');
     } else {
-      addLog(`🔗 রুম কোড: ${roomCode}`);
+      addLog(`${lang === 'en' ? '🔗 Room Code' : '🔗 রুম কোড'}: ${roomCode}`);
+    }
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: lang === 'en' ? 'Bangla Monopoly 3D' : 'বাংলা মনোপলি ৩ডি',
+          text: lang === 'en' ? `Join my Bangla Monopoly room (${roomCode})!` : `আমার বাংলা মনোপলি রুমে যোগ দিন (${roomCode})!`,
+          url: link,
+        });
+      } catch {}
     }
   };
 
@@ -2831,6 +3000,22 @@ export default function GameClient() {
             <span className="text-[10px] text-[#fde047]">{lang === 'en' ? 'Toggle' : 'বদলান'}</span>
           </button>
 
+          {!localPlayer?.bankrupt && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOptionsMenuOpen(false);
+                setIsBankruptModalOpen(true);
+              }}
+              className="retro-btn bg-gradient-to-r from-[#991b1b] to-[#7f1d1d] hover:from-[#b91c1c] hover:to-[#991b1b] text-[#fde047] font-black px-2.5 py-1.5 text-xs text-left flex items-center justify-between border border-rose-400/30 shadow-md"
+            >
+              <span>{lang === 'en' ? '🏳️ Declare Bankruptcy (Surrender)' : '🏳️ দেউলিয়া ঘোষণা (ম্যাচ শেষ)'}</span>
+              <span className="text-[10px] text-white/90 bg-black/40 px-1.5 py-0.5 rounded font-mono">
+                {lang === 'en' ? 'Forfeit' : 'বিদায়'}
+              </span>
+            </button>
+          )}
+
           <div className="retro-inset p-2 space-y-1 text-[10px] text-emerald-100">
             <div className="font-black text-[#fde047]">
               {lang === 'en' ? '📜 Active Rules:' : '📜 চালু থাকা নিয়ম:'}
@@ -2905,13 +3090,25 @@ export default function GameClient() {
               {lang === 'en' ? '🏳️ Declare Bankrupt' : '🏳️ দেউলিয়া ঘোষণা'}
             </button>
           ) : (
-            <button
-              onClick={onRollClicked}
-              disabled={isAnimating}
-              className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${wCls}`}
-            >
-              {lang === 'en' ? '🎲 Roll Dice' : '🎲 ছক্কা চালুন'}
-            </button>
+            <div className={stacked ? 'flex items-center gap-1.5 w-full' : 'flex items-center gap-1'}>
+              <button
+                onClick={onRollClicked}
+                disabled={isAnimating}
+                className={`retro-btn bg-[#b91c1c] hover:bg-[#dc2626] disabled:opacity-50 text-[#fde047] font-black px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-vintage ${
+                  stacked ? 'flex-1' : ''
+                }`}
+              >
+                {lang === 'en' ? '🎲 Roll Dice' : '🎲 ছক্কা চালুন'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsBankruptModalOpen(true)}
+                title={lang === 'en' ? 'Declare Bankruptcy & Surrender' : 'দেউলিয়া ঘোষণা করে ম্যাচ শেষ করুন'}
+                className="retro-btn bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-300 font-bold px-2 py-1.5 text-xs rounded-xl flex items-center justify-center flex-shrink-0"
+              >
+                <span>🏳️</span>
+              </button>
+            </div>
           )
         )}
 
@@ -2969,12 +3166,24 @@ export default function GameClient() {
                 {lang === 'en' ? '🏳️ Declare Bankrupt' : '🏳️ দেউলিয়া ঘোষণা'}
               </button>
             ) : (
-              <button
-                onClick={onEndTurnClicked}
-                className={`retro-btn bg-[#16a34a] hover:bg-[#22c55e] text-white font-black px-3 sm:px-4 py-1.5 text-xs ${wCls}`}
-              >
-                {lang === 'en' ? 'End Turn ⏭️' : 'পালা শেষ ⏭️'}
-              </button>
+              <div className={stacked ? 'flex items-center gap-1.5 w-full' : 'flex items-center gap-1'}>
+                <button
+                  onClick={onEndTurnClicked}
+                  className={`retro-btn bg-[#16a34a] hover:bg-[#22c55e] text-white font-black px-3 sm:px-4 py-1.5 text-xs ${
+                    stacked ? 'flex-1' : ''
+                  }`}
+                >
+                  {lang === 'en' ? 'End Turn ⏭️' : 'পালা শেষ ⏭️'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsBankruptModalOpen(true)}
+                  title={lang === 'en' ? 'Declare Bankruptcy & Surrender' : 'দেউলিয়া ঘোষণা করে ম্যাচ শেষ করুন'}
+                  className="retro-btn bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-300 font-bold px-2 py-1.5 text-xs rounded-xl flex items-center justify-center flex-shrink-0"
+                >
+                  <span>🏳️</span>
+                </button>
+              </div>
             )}
           </>
         )}
@@ -3918,6 +4127,16 @@ export default function GameClient() {
         isOpen={winnerPlayer !== null}
         winner={winnerPlayer}
         onRestart={handleRestartGame}
+        lang={lang}
+      />
+
+      {/* Voluntary Bankruptcy / Surrender Confirmation Modal */}
+      <BankruptModal
+        isOpen={isBankruptModalOpen}
+        onClose={() => setIsBankruptModalOpen(false)}
+        onConfirm={onBankruptClicked}
+        player={localPlayer}
+        propCount={myPropCount}
         lang={lang}
       />
     </div>
