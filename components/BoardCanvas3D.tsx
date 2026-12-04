@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
+import React, { useEffect, useMemo, useRef, useImperativeHandle, forwardRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
@@ -9,7 +9,9 @@ import {
   CORNER_SIZE,
   TILE_WIDTH,
   GameState,
+  Player,
   PlayerTokenType,
+  getTokenMeta,
   normalizeCarToken,
 } from '@/lib/boardData';
 import { soundEngine } from '@/lib/soundEngine';
@@ -343,7 +345,12 @@ function createCardBackRevealTexture(kind: 'CHANCE' | 'CHEST', lang: Language = 
   return tex;
 }
 
-function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTexture {
+function createProceduralBoardTexture(
+  lang: Language = 'bn',
+  propertyOwners: Record<number, string> = {},
+  players: Player[] = [],
+  mortgaged: Record<number, boolean> = {}
+): THREE.CanvasTexture {
   const size = 2048;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -519,6 +526,128 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
     ctx.translate(cx, cy);
     ctx.rotate(rotRad);
 
+    const ownerId = propertyOwners[tile.id];
+    const owner = ownerId ? players.find((p) => p.id === ownerId) : null;
+    const isMortgaged = Boolean(mortgaged[tile.id]);
+    const displayName = lang === 'en' && tile.shortEn ? tile.shortEn : tile.short;
+    const fontFam =
+      lang === 'en'
+        ? 'sans-serif'
+        : '"Hind Siliguri", "Noto Sans Bengali", sans-serif';
+    const maxTextW = w - 16;
+
+    if (owner) {
+      // Sleek Modern Owned Card Style: Dark slate-indigo card + Solid Owner-Color Rounded Top Header + Hidden Price + Bottom Circular Crest Badge
+      ctx.fillStyle = '#0f2916';
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+
+      const cardX = -w / 2 + 4;
+      const cardY = -h / 2 + 4;
+      const cardW = w - 8;
+      const cardH = h - 18;
+
+      const cardGrad = ctx.createLinearGradient(0, cardY, 0, cardY + cardH);
+      cardGrad.addColorStop(0, isMortgaged ? '#1f2937' : '#2b3352');
+      cardGrad.addColorStop(1, isMortgaged ? '#111827' : '#181e34');
+
+      ctx.beginPath();
+      ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+      ctx.fillStyle = cardGrad;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = isMortgaged ? 'rgba(148,163,184,0.4)' : 'rgba(255,255,255,0.22)';
+      ctx.stroke();
+
+      // Solid Rounded Owner-Color Top Header Cap
+      const capH = Math.round(h * 0.30);
+      ctx.beginPath();
+      ctx.roundRect(cardX + 1, cardY + 1, cardW - 2, capH, 14);
+      ctx.fillStyle = isMortgaged ? '#475569' : owner.color;
+      ctx.fill();
+
+      // Soft Gloss Highlight on Upper Cap
+      const capGloss = ctx.createLinearGradient(0, cardY + 1, 0, cardY + capH * 0.55);
+      capGloss.addColorStop(0, 'rgba(255,255,255,0.28)');
+      capGloss.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.beginPath();
+      ctx.roundRect(cardX + 2, cardY + 2, cardW - 4, capH * 0.55, [13, 13, 6, 6]);
+      ctx.fillStyle = capGloss;
+      ctx.fill();
+
+      // Crisp Bold White City / Space Name (NO PRICE after purchase!)
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = isMortgaged ? '#cbd5e1' : '#ffffff';
+      ctx.textAlign = 'center';
+
+      if (tile.type === 'RAILROAD' || tile.type === 'UTILITY') {
+        ctx.font = '900 32px serif';
+        ctx.fillText(tile.type === 'RAILROAD' ? '🚂' : tile.id === 12 ? '💡' : '🚰', 0, -10);
+        const words = displayName.split(' ');
+        if (words.length > 1) {
+          drawFittedBoardText(words[0], 0, 26, maxTextW, 24, 17, '900', fontFam);
+          drawFittedBoardText(words.slice(1).join(' '), 0, 52, maxTextW, 24, 17, '900', fontFam);
+        } else {
+          drawFittedBoardText(displayName, 0, 36, maxTextW, 26, 18, '900', fontFam);
+        }
+      } else {
+        const words = displayName.split(' ');
+        if (words.length > 1) {
+          drawFittedBoardText(words[0], 0, 2, maxTextW, 28, 19, '900', fontFam);
+          drawFittedBoardText(words.slice(1).join(' '), 0, 36, maxTextW, 28, 19, '900', fontFam);
+        } else {
+          drawFittedBoardText(displayName, 0, 18, maxTextW, 30, 20, '900', fontFam);
+        }
+      }
+      ctx.restore();
+
+      if (isMortgaged) {
+        ctx.fillStyle = '#e11d48';
+        ctx.beginPath();
+        ctx.roundRect(-42, 48, 84, 22, 8);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = `900 13px ${fontFam}`;
+        ctx.fillText(lang === 'en' ? 'MORTGAGED' : 'বন্ধক', 0, 60, 76);
+      }
+
+      // Centered Bottom Circular Emblem Badge (White outer disc + Street-Group Color Ring + Owner Car Icon)
+      const badgeY = h / 2 - 22;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2;
+      ctx.beginPath();
+      ctx.arc(0, badgeY, 21, 0, Math.PI * 2);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fill();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(0, badgeY, 16, 0, Math.PI * 2);
+      ctx.strokeStyle = isMortgaged ? '#64748b' : tile.color || owner.color;
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+
+      ctx.fillStyle = isMortgaged ? '#e11d48' : owner.color;
+      ctx.beginPath();
+      ctx.arc(0, badgeY, 12.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 15px sans-serif';
+      ctx.fillText(isMortgaged ? '🔒' : getTokenMeta(owner.token).icon, 0, badgeY + 1);
+      ctx.textBaseline = 'alphabetic';
+
+      ctx.restore();
+      return;
+    }
+
+    // Unowned Tile: Crisp Mint Felt + Street Band + Dark Bold City Name + Price
     ctx.fillStyle = '#9be89b';
     ctx.fillRect(-w / 2, -h / 2, w, h);
 
@@ -530,13 +659,6 @@ function createProceduralBoardTexture(lang: Language = 'bn'): THREE.CanvasTextur
     ctx.strokeStyle = '#0f2916';
     ctx.lineWidth = 4;
     ctx.strokeRect(-w / 2, -h / 2, w, h);
-
-    const displayName = lang === 'en' && tile.shortEn ? tile.shortEn : tile.short;
-    const fontFam =
-      lang === 'en'
-        ? 'sans-serif'
-        : '"Hind Siliguri", "Noto Sans Bengali", sans-serif';
-    const maxTextW = w - 16;
 
     if (tile.type === 'PROPERTY') {
       const bandH = h * 0.24;
@@ -1517,105 +1639,6 @@ function buildHotelMesh(ownerColor?: string): THREE.Group {
     if ((o as THREE.Mesh).isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
-    }
-  });
-  return g;
-}
-
-function buildOwnershipMarkerMesh(ownerColor: string, isMortgaged: boolean): THREE.Group {
-  const g = new THREE.Group();
-
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: isMortgaged ? '#94a3b8' : '#facc15',
-    roughness: 0.24,
-    metalness: 0.78,
-  });
-
-  const barMat = new THREE.MeshStandardMaterial({
-    color: isMortgaged ? '#334155' : ownerColor,
-    emissive: isMortgaged ? '#0f172a' : ownerColor,
-    emissiveIntensity: isMortgaged ? 0.12 : 0.42,
-    roughness: 0.22,
-    metalness: 0.35,
-  });
-
-  // 1. Subtle Owner-Color Tile Carpet Tint (leaves bold city name crisp & street group band untouched)
-  const tintMat = new THREE.MeshBasicMaterial({
-    color: isMortgaged ? '#334155' : ownerColor,
-    transparent: true,
-    opacity: isMortgaged ? 0.16 : 0.20,
-    depthWrite: false,
-  });
-  const tintOverlay = new THREE.Mesh(new THREE.PlaneGeometry(1.70, 2.16), tintMat);
-  tintOverlay.rotation.x = -Math.PI / 2;
-  tintOverlay.position.set(0, 0.006, -0.34);
-  g.add(tintOverlay);
-
-  // 2. Full 4-Sided Raised Territory Frame Rails around the bought property tile in Owner's Car Color
-  const railH = 0.045;
-  const sideRailL = new THREE.Mesh(new THREE.BoxGeometry(0.08, railH, 2.98), barMat);
-  sideRailL.position.set(-0.88, railH / 2, -0.01);
-  const sideRailR = new THREE.Mesh(new THREE.BoxGeometry(0.08, railH, 2.98), barMat);
-  sideRailR.position.set(0.88, railH / 2, -0.01);
-  const outerRail = new THREE.Mesh(new THREE.BoxGeometry(1.84, railH, 0.075), barMat);
-  outerRail.position.set(0, railH / 2, 1.46);
-  const innerRimRail = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.06, 0.13), barMat);
-  innerRimRail.position.set(0, 0.03, -1.50);
-  g.add(sideRailL, sideRailR, outerRail, innerRimRail);
-
-  // 4 Corner Gold Stud Finials anchoring the colored territory perimeter
-  [
-    [-0.88, -1.50],
-    [0.88, -1.50],
-    [-0.88, 1.46],
-    [0.88, 1.46],
-  ].forEach(([cx, cz]) => {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.11, 8), goldMat);
-    cap.position.set(cx, 0.055, cz);
-    g.add(cap);
-  });
-
-  // 3. Inner Rim Royal Territory Crest & Color-Matched Mini Car Emblem at z = -1.56
-  const basePlate = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.045, 0.19), goldMat);
-  basePlate.position.set(0, 0.022, -1.56);
-
-  const colorBar = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.085, 0.13), barMat);
-  colorBar.position.set(0, 0.075, -1.56);
-
-  const shieldBack = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.07, 6), goldMat);
-  shieldBack.rotation.x = Math.PI / 2;
-  shieldBack.position.set(0, 0.19, -1.56);
-
-  const shieldGem = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.09, 6), barMat);
-  shieldGem.rotation.x = Math.PI / 2;
-  shieldGem.position.set(0, 0.19, -1.56);
-
-  // Sleek miniature car-silhouette crown on top of the inner bar matching buyer's color
-  const miniCarChassis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.15), barMat);
-  miniCarChassis.position.set(0, 0.36, -1.56);
-  const miniCarRoof = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.06, 0.13), goldMat);
-  miniCarRoof.position.set(-0.01, 0.415, -1.56);
-
-  g.add(basePlate, colorBar, shieldBack, shieldGem, miniCarChassis, miniCarRoof);
-
-  if (isMortgaged) {
-    const lockMat = new THREE.MeshStandardMaterial({
-      color: '#e11d48',
-      emissive: '#9f1239',
-      emissiveIntensity: 0.45,
-      roughness: 0.3,
-    });
-    const slash = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.11), lockMat);
-    slash.position.set(0, 0.19, -1.56);
-    slash.rotation.z = Math.PI / 6;
-    g.add(slash);
-  }
-
-  g.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh && m !== tintOverlay) {
-      m.castShadow = true;
-      m.receiveShadow = true;
     }
   });
   return g;
@@ -2750,7 +2773,12 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
       });
 
       // 2. Bangla Monopoly Board
-      const boardTex = createProceduralBoardTexture(lang);
+      const boardTex = createProceduralBoardTexture(
+        langRef.current,
+        stateRef.current.propertyOwners,
+        stateRef.current.players,
+        stateRef.current.mortgaged
+      );
       const boardGeo = new THREE.BoxGeometry(BOARD_SIZE, 0.55, BOARD_SIZE);
       const sideMat = new THREE.MeshStandardMaterial({ color: '#14532d', roughness: 0.5 });
       const topMat = new THREE.MeshStandardMaterial({
@@ -3282,14 +3310,33 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
       };
     }, []);
 
-    // Dynamically re-render board canvas and card deck textures when language changes
+    const ownershipKey = useMemo(
+      () =>
+        Object.entries(state.propertyOwners)
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([tid, oid]) => {
+            const owner = state.players.find((p) => p.id === oid);
+            return `${tid}:${oid}:${owner?.color || ''}:${owner?.token || ''}:${
+              state.mortgaged[Number(tid)] ? 1 : 0
+            }`;
+          })
+          .join('|'),
+      [state.propertyOwners, state.players, state.mortgaged]
+    );
+
+    // Dynamically re-render board canvas whenever language, ownership, or mortgage status changes
     useEffect(() => {
       if (boardMeshRef.current) {
         const materials = boardMeshRef.current.material as THREE.Material[];
         const topMat = materials?.[2] as THREE.MeshStandardMaterial | undefined;
         if (topMat) {
           topMat.map?.dispose();
-          topMat.map = createProceduralBoardTexture(lang);
+          topMat.map = createProceduralBoardTexture(
+            lang,
+            state.propertyOwners,
+            state.players,
+            state.mortgaged
+          );
           topMat.needsUpdate = true;
         }
       }
@@ -3303,7 +3350,8 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
         deckMaterialsRef.current.chest.map = createCardTopTexture('CHEST', lang);
         deckMaterialsRef.current.chest.needsUpdate = true;
       }
-    }, [lang]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lang, ownershipKey]);
 
     // Sync Pawns with Player State (skip repositioning during active hop animation)
     useEffect(() => {
@@ -3376,16 +3424,7 @@ const BoardCanvas3D = forwardRef<BoardCanvas3DHandle, BoardCanvas3DProps>(
           tileRotY = Math.PI / 2;
         }
 
-        const isMortgaged = !!state.mortgaged[tid];
-
-        // Full-Tile Owner-Color Territory Frame, Tint Carpet & Crest matching the owner's car color
-        const marker = buildOwnershipMarkerMesh(owner.color, isMortgaged);
-        marker.position.set(basePos.x, 0.275, basePos.z);
-        marker.rotation.y = tileRotY;
-        scene.add(marker);
-        buildingObjsRef.current.push(marker);
-
-        // Houses (1..4) or Hotel (5) neatly seated inside the tile's color strip with owner-color plinth
+        // Houses (1..4) or Hotel (5) neatly seated inside the tile's rounded top cap with owner-color plinth
         const hCount = state.houses[tid] || 0;
         const prevCount = prevHousesRef.current[tid] || 0;
         const newlyBuilt = hCount > prevCount;
